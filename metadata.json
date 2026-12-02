@@ -1,0 +1,6 @@
+{
+  "name": "Italia 2031: Grand Strategy",
+  "description": "A grand strategy game set across the regions of Italy from 2026 to 2031, featuring state industry, division composition, encirclement supply, generals, naval warfare, ideologies, and formable nations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
