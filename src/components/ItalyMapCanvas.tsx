@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { MAP_HEIGHT, MAP_WIDTH } from '../data/italyMapData';
 import {
   computeCountryStrength,
+  getDivisionTemplateLabel,
   getVisibleNavies,
   getVisibleProvinceIds,
 } from '../engine/rules';
@@ -16,6 +17,7 @@ import {
   TerrainType,
   UnitType,
 } from '../types/game';
+import { UnitTypeIcon } from './FlagsAndIcons';
 
 interface ItalyMapCanvasProps {
   gameState: GameState;
@@ -566,19 +568,6 @@ export const ItalyMapCanvas: React.FC<ItalyMapCanvasProps> = ({
     origOy: 0,
     moved: false,
   });
-
-  const resetView = () => {
-    const el = containerRef.current;
-    if (!el) return;
-    const w = el.clientWidth;
-    const h = el.clientHeight;
-    if (w <= 0 || h <= 0) return;
-    const fitScale = Math.min((w - 40) / MAP_WIDTH, (h - 70) / MAP_HEIGHT);
-    const scale = Math.max(0.55, Math.min(1.4, fitScale));
-    const ox = (w - MAP_WIDTH * scale) * 0.5;
-    const oy = (h - MAP_HEIGHT * scale) * 0.5 + 14;
-    setView({ scale, ox, oy });
-  };
 
   useEffect(() => {
     const el = containerRef.current;
@@ -1412,44 +1401,150 @@ export const ItalyMapCanvas: React.FC<ItalyMapCanvasProps> = ({
         }`}
       />
 
-      {/* Zoom & Map Mode Controls */}
+      {/* Top-Right General Info Panel & Map Mode Switcher */}
       <div className="absolute right-4 top-20 flex flex-col items-end gap-2 z-10">
-        <div className="flex flex-col gap-1">
-          <button
-            type="button"
-            onClick={() =>
-              setView((v) => ({
-                ...v,
-                scale: Math.min(3.5, v.scale * 1.2),
-              }))
+        {gameState.phase !== 'title' && (() => {
+          const player = gameState.countries[gameState.playerCountryId];
+          const playerGenerals = Object.values(gameState.generals).filter(
+            (g) => g.countryId === gameState.playerCountryId
+          );
+          const activeGeneral =
+            (gameState.selectedGeneralId &&
+            gameState.generals[gameState.selectedGeneralId]?.countryId === gameState.playerCountryId
+              ? gameState.generals[gameState.selectedGeneralId]
+              : null) ||
+            playerGenerals[0] ||
+            null;
+
+          if (!activeGeneral || !player) return null;
+
+          const genDivisions = Object.values(gameState.divisions).filter(
+            (d) => d.countryId === gameState.playerCountryId && d.generalId === activeGeneral.id
+          );
+
+          const templateCounts = new Map<
+            string,
+            { label: string; count: number; majorityUnit: UnitType }
+          >();
+          for (const d of genDivisions) {
+            const label = getDivisionTemplateLabel(d.units, player.templates);
+            const existing = templateCounts.get(label);
+            if (existing) {
+              existing.count += 1;
+            } else {
+              templateCounts.set(label, { label, count: 1, majorityUnit: d.majorityUnit });
             }
-            className="w-8 h-8 rounded bg-slate-900/90 border border-slate-700 text-slate-200 hover:bg-slate-800 text-sm font-bold"
-            aria-label="Zoom in"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setView((v) => ({
-                ...v,
-                scale: Math.max(0.45, v.scale / 1.2),
-              }))
-            }
-            className="w-8 h-8 rounded bg-slate-900/90 border border-slate-700 text-slate-200 hover:bg-slate-800 text-sm font-bold"
-            aria-label="Zoom out"
-          >
-            -
-          </button>
-          <button
-            type="button"
-            onClick={resetView}
-            className="w-8 h-8 rounded bg-slate-900/90 border border-slate-700 text-slate-300 hover:bg-slate-800 text-[10px] font-medium"
-            aria-label="Reset map view"
-          >
-            Fit
-          </button>
-        </div>
+          }
+          const assignedTemplates = Array.from(templateCounts.values());
+
+          return (
+            <div
+              data-testid="general-info-panel"
+              className="w-64 bg-slate-950/92 border border-slate-700/90 rounded-lg p-2.5 shadow-xl text-xs space-y-2 select-none"
+            >
+              <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-800">
+                <div className="min-w-0">
+                  <div className="font-display font-bold text-amber-200 truncate">
+                    {activeGeneral.name}
+                  </div>
+                  <div className="text-[10px] text-slate-400 font-mono-nums">
+                    Atk +{Math.round(activeGeneral.attackBonus * 100)}% · Def +
+                    {Math.round(activeGeneral.defenseBonus * 100)}%
+                  </div>
+                </div>
+                <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-mono-nums text-[10px] font-semibold shrink-0">
+                  {genDivisions.length} Divs
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                  Assigned Templates
+                </div>
+                {assignedTemplates.length === 0 ? (
+                  <div className="text-[11px] text-slate-500">No templates assigned</div>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    {assignedTemplates.map((tpl) => (
+                      <div
+                        key={tpl.label}
+                        className="flex items-center justify-between gap-1.5 bg-slate-900 border border-slate-800 rounded px-2 py-0.5 text-[11px]"
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0 text-slate-200">
+                          <UnitTypeIcon unitType={tpl.majorityUnit} size={12} />
+                          <span className="truncate">{tpl.label}</span>
+                        </span>
+                        <span className="font-mono-nums text-amber-300 font-semibold shrink-0">
+                          ×{tpl.count}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                  <span>Divisions</span>
+                  <span>Str · Org</span>
+                </div>
+                {genDivisions.length === 0 ? (
+                  <div className="text-[11px] text-slate-500">No divisions assigned</div>
+                ) : (
+                  <div className="max-h-44 overflow-y-auto space-y-1 pr-0.5">
+                    {genDivisions.map((d) => {
+                      const isSelected = gameState.selectedDivisionIds.includes(d.id);
+                      const strPct = Math.round(d.strength);
+                      const orgCur = Math.round(d.organization);
+                      const orgRatio = d.organization / Math.max(1, d.maxOrganization);
+
+                      return (
+                        <div
+                          key={d.id}
+                          className={`rounded px-2 py-1 border text-[11px] flex items-center justify-between gap-1.5 ${
+                            isSelected
+                              ? 'bg-amber-950/50 border-amber-500/70'
+                              : 'bg-slate-900/90 border-slate-800'
+                          }`}
+                        >
+                          <span className="flex items-center gap-1.5 min-w-0 text-slate-200">
+                            <UnitTypeIcon unitType={d.majorityUnit} size={11} />
+                            <span className="truncate">{d.name}</span>
+                          </span>
+                          <span className="font-mono-nums text-[10px] whitespace-nowrap shrink-0 flex items-center gap-1.5">
+                            <span
+                              className={
+                                strPct >= 75
+                                  ? 'text-sky-300'
+                                  : strPct >= 40
+                                    ? 'text-amber-300'
+                                    : 'text-red-400'
+                              }
+                            >
+                              {strPct}%
+                            </span>
+                            <span className="text-slate-600">·</span>
+                            <span
+                              className={
+                                orgRatio >= 0.6
+                                  ? 'text-emerald-300'
+                                  : orgRatio >= 0.3
+                                    ? 'text-amber-300'
+                                    : 'text-red-400'
+                              }
+                            >
+                              {orgCur}/{d.maxOrganization}
+                            </span>
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {gameState.phase !== 'title' && (
           <div
@@ -1487,17 +1582,39 @@ export const ItalyMapCanvas: React.FC<ItalyMapCanvasProps> = ({
       {/* Hover Tooltip */}
       {hoveredProv && hoveredController && hoveredState && cursorPos && gameState.phase === 'playing' && (
         <div
-          className="pointer-events-none fixed z-30 bg-slate-950/92 border border-slate-700/80 rounded px-2.5 py-1.5 text-xs shadow-lg"
+          className="pointer-events-none fixed z-30 bg-slate-950/94 border border-slate-700/80 rounded px-2.5 py-1.5 text-xs shadow-lg max-w-xs"
           style={{
-            left: Math.min(window.innerWidth - 210, cursorPos.x + 14),
-            top: Math.min(window.innerHeight - 90, cursorPos.y + 14),
+            left: Math.min(window.innerWidth - (gameState.tdebugMode ? 280 : 210), cursorPos.x + 14),
+            top: Math.min(window.innerHeight - (gameState.tdebugMode ? 170 : 90), cursorPos.y + 14),
           }}
         >
           <div className="font-semibold text-slate-100">{hoveredProv.name}</div>
           <div className="text-[11px] text-slate-400">
             {hoveredState.name} · {hoveredProv.terrain} · {hoveredProv.victoryPoints} VP
           </div>
-          <div className="text-[11px] text-amber-300">{hoveredController.name}</div>
+          <div className="text-[11px] text-amber-300">
+            {hoveredController.name} [{hoveredController.tag}]
+          </div>
+          {gameState.tdebugMode && (
+            <div className="mt-1 pt-1 border-t border-slate-800 font-mono-nums text-[10px] text-emerald-300 space-y-0.5">
+              <div>
+                Prov: {hoveredProv.id} | State: {hoveredProv.stateId}
+              </div>
+              <div>
+                Owner: [{gameState.countries[hoveredProv.ownerId]?.tag || hoveredProv.ownerId}] | Ctrl: [{hoveredController.tag}]
+              </div>
+              <div>
+                Cores: [{hoveredState.coreOwnerIds.map((id) => gameState.countries[id]?.tag || id).join(', ')}]
+              </div>
+              <div>
+                GDP €{hoveredState.gdpBillions}B · C{hoveredState.civs}/M{hoveredState.mils}/D{hoveredState.docks} I{hoveredState.infrastructure} · Comp {hoveredState.compliance}%
+              </div>
+              <div>
+                Divisions here: {Object.values(gameState.divisions).filter((d) => d.provinceId === hoveredProv.id).length}
+                {hoveredProv.isCoastal ? ` · Coastal (${hoveredProv.seaZoneId || 'sea'})` : ''}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

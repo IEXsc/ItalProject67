@@ -645,3 +645,55 @@ export const EquipmentIllustration: React.FC<{ itemType: string; className?: str
   }
 };
 
+export const ExecuteArrowIcon32: React.FC<{ active?: boolean; className?: string }> = ({
+  active = false,
+  className = '',
+}) => (
+  <svg
+    width={32}
+    height={32}
+    viewBox="0 0 32 32"
+    className={`shrink-0 block ${className}`}
+    aria-hidden="true"
+  >
+    {/* Dotted border line being broken across the middle */}
+    <line
+      x1="17"
+      y1="3"
+      x2="17"
+      y2="9.5"
+      stroke={active ? '#fde68a' : '#94a3b8'}
+      strokeWidth="2.4"
+      strokeDasharray="2.5 2.5"
+      strokeLinecap="round"
+    />
+    <line
+      x1="17"
+      y1="22.5"
+      x2="17"
+      y2="29"
+      stroke={active ? '#fde68a' : '#94a3b8'}
+      strokeWidth="2.4"
+      strokeDasharray="2.5 2.5"
+      strokeLinecap="round"
+    />
+    {/* Shattered border sparks around the breach */}
+    <path
+      d="M15.5 11.5L12.5 8.8M18.5 11.5L21 9M15.5 20.5L12.5 23.2M18.5 20.5L21 23"
+      stroke={active ? '#fcd34d' : '#cbd5e1'}
+      strokeWidth="1.4"
+      strokeLinecap="round"
+    />
+    {/* Offensive spear/arrow punching left-to-right through the dotted line */}
+    <path
+      d="M4 16H26.5M26.5 16L20 10.5M26.5 16L20 21.5"
+      fill="none"
+      stroke={active ? '#ecfdf5' : '#f59e0b'}
+      strokeWidth="3.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+

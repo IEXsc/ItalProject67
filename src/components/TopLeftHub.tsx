@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
 import { getFormables } from '../data/italyMapData';
 import {
+  calculateDailyEquipmentProduction,
   calculateTrainingDays,
   canFormNation,
   canQueueBuilding,
   computeDestroyerScreening,
   computeDivisionStats,
   EQUIPMENT_LABELS,
-  evaluateAllianceScore,
+  getAllCurrentWars,
   getEffectiveCountryIndustry,
   getQueuedBuildingCount,
+  getWillingFactionCandidates,
   gridSlotsToUnits,
   MAX_CIVS_PER_BUILDING,
   MAX_INFRASTRUCTURE_TIER,
@@ -32,7 +34,6 @@ import {
   BlueDocksIcon,
   EquipmentIllustration,
   GreenMilsIcon,
-  IdeologyIcon32,
   OrangeCivsIcon,
   RegionFlag,
   RoadInfraIcon,
@@ -59,8 +60,8 @@ interface TopLeftHubProps {
   onEnactFormable: (formable: FormableDefinition) => void;
   onHoverFormable: (stateIds: string[]) => void;
   onDeclareWar: (targetCountryId: string) => void;
-  onAllyCountry: (targetCountryId: string) => void;
-  onLeaveFaction: () => void;
+  onOpenCreateFaction: () => void;
+  onOpenCurrentWars: () => void;
   onMoveNavy: (navyId: string, seaZoneId: string) => void;
   onLoadCarrierAir: (navyId: string, fightersDelta: number, dronesDelta: number) => void;
 }
@@ -77,8 +78,8 @@ export const TopLeftHub: React.FC<TopLeftHubProps> = ({
   onEnactFormable,
   onHoverFormable,
   onDeclareWar,
-  onAllyCountry,
-  onLeaveFaction,
+  onOpenCreateFaction,
+  onOpenCurrentWars,
   onMoveNavy,
   onLoadCarrierAir,
 }) => {
@@ -140,12 +141,14 @@ export const TopLeftHub: React.FC<TopLeftHubProps> = ({
     { id: 'production', label: 'Production' },
     { id: 'forces', label: 'Forces' },
     { id: 'decisions', label: 'Decisions' },
-    { id: 'diplo', label: 'Diplo' },
     { id: 'equipment', label: 'Equipment' },
   ];
 
   const playerNavies = Object.values(gameState.navies).filter((n) => n.countryId === player.id);
   const playerFaction = player.factionId ? gameState.factions[player.factionId] : null;
+  const willingFactionCandidates = getWillingFactionCandidates(gameState, player.id);
+  const canCreateFaction = !playerFaction && !player.puppetOf && willingFactionCandidates.length > 0;
+  const currentWarsCount = getAllCurrentWars(gameState).length;
 
   const loadTemplate = (tpl: DivisionTemplate) => {
     setSelectedTemplateId(tpl.id);
@@ -214,6 +217,33 @@ export const TopLeftHub: React.FC<TopLeftHubProps> = ({
             {t.label}
           </button>
         ))}
+        <div className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={onOpenCreateFaction}
+          disabled={!playerFaction && !canCreateFaction}
+          title={
+            playerFaction
+              ? `View Faction: ${playerFaction.name}`
+              : canCreateFaction
+                ? `${willingFactionCandidates.length} nation(s) willing to join a faction`
+                : 'Requires at least 1 nation willing to join you'
+          }
+          className="px-2.5 py-1.5 rounded text-xs font-semibold whitespace-nowrap shrink-0 transition-colors bg-sky-900/75 hover:bg-sky-800 text-sky-100 disabled:bg-slate-900 disabled:text-slate-500 disabled:opacity-65"
+        >
+          {playerFaction ? playerFaction.name : 'Create Faction'}
+        </button>
+        <button
+          type="button"
+          onClick={onOpenCurrentWars}
+          className={`px-2.5 py-1.5 rounded text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            currentWarsCount > 0
+              ? 'bg-red-900/80 hover:bg-red-800 text-red-100'
+              : 'text-slate-200 hover:bg-slate-800'
+          }`}
+        >
+          Current Wars{currentWarsCount > 0 ? ` (${currentWarsCount})` : ''}
+        </button>
       </nav>
 
       {/* Active Drawer */}
@@ -457,7 +487,24 @@ export const TopLeftHub: React.FC<TopLeftHubProps> = ({
                           })}
                         </div>
                         <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono-nums">
-                          <span>Each slot = {factoryMultiplier} Mil</span>
+                          {(() => {
+                            const dailyProd = calculateDailyEquipmentProduction(
+                              gameState,
+                              player.id,
+                              eq,
+                              assigned
+                            );
+                            return (
+                              <span
+                                data-testid={`prod-daily-${eq}`}
+                                className={
+                                  dailyProd > 0 ? 'text-emerald-300 font-semibold' : 'text-slate-500'
+                                }
+                              >
+                                +{dailyProd >= 10 ? dailyProd.toFixed(1) : dailyProd.toFixed(2)} / day
+                              </span>
+                            );
+                          })()}
                           {assigned > 0 && (
                             <button
                               type="button"
@@ -1083,97 +1130,6 @@ export const TopLeftHub: React.FC<TopLeftHubProps> = ({
                     </div>
                   );
                 })}
-              </div>
-            </div>
-          )}
-
-          {/* DIPLO TAB */}
-          {activeTab === 'diplo' && (
-            <div className="space-y-2">
-              <div className="border-b border-slate-800 pb-2 flex items-center justify-between gap-2">
-                <h2 className="font-display text-sm font-bold text-amber-200">
-                  Italian Diplomacy
-                </h2>
-                {playerFaction && (
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-sky-300 font-semibold truncate max-w-[140px]">
-                      {playerFaction.name}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={player.atWarWith.length > 0}
-                      title={
-                        player.atWarWith.length > 0
-                          ? 'Cannot leave faction while at war'
-                          : 'Leave faction / alliance'
-                      }
-                      onClick={onLeaveFaction}
-                      className="px-2 py-0.5 rounded bg-rose-900/80 hover:bg-rose-800 disabled:opacity-40 text-[10px] font-semibold text-rose-100"
-                    >
-                      Leave
-                    </button>
-                  </div>
-                )}
-              </div>
-              <div className="space-y-1.5">
-                {Object.values(gameState.countries)
-                  .filter((c) => c.id !== player.id && !c.isEliminated)
-                  .map((c) => {
-                    const atWar = player.atWarWith.includes(c.id);
-                    const allied = player.allies.includes(c.id);
-                    const pendingGoal = gameState.pendingWarGoals.find(
-                      (wg) => wg.attackerId === player.id && wg.targetId === c.id
-                    );
-                    const evalRes = evaluateAllianceScore(gameState, player.id, c.id);
-                    return (
-                      <div
-                        key={c.id}
-                        className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded px-2 py-1.5 gap-2"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <RegionFlag flagId={c.flagId} width={24} height={16} />
-                          <IdeologyIcon32 ideology={c.ideology} className="scale-75 -mx-1" />
-                          <div className="min-w-0">
-                            <div className="font-medium text-slate-100 truncate">{c.name}</div>
-                            <div className="text-[10px] text-slate-400 truncate">
-                              {c.puppetOf === player.id
-                                ? 'Your Puppet'
-                                : allied
-                                  ? 'Allied'
-                                  : atWar
-                                    ? 'At War'
-                                    : pendingGoal
-                                      ? `Justifying war (${pendingGoal.daysRemaining}d)`
-                                      : `${c.ideology} · ${evalRes.willing ? 'Open to Pact' : evalRes.reason}`}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex gap-1 shrink-0">
-                          {!atWar && !allied && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={!evalRes.willing}
-                                title={evalRes.reason}
-                                onClick={() => onAllyCountry(c.id)}
-                                className="px-2 py-1 rounded bg-sky-800 hover:bg-sky-700 disabled:opacity-35 text-[10px] font-semibold"
-                              >
-                                Ally
-                              </button>
-                              <button
-                                type="button"
-                                disabled={!!pendingGoal}
-                                onClick={() => onDeclareWar(c.id)}
-                                className="px-2 py-1 rounded bg-red-800 hover:bg-red-700 disabled:opacity-40 text-[10px] font-semibold"
-                              >
-                                {pendingGoal ? `${pendingGoal.daysRemaining}d` : 'War (180d)'}
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
               </div>
             </div>
           )}

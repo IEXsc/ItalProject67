@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ConsoleLogEntry, ConsoleModal } from './components/ConsoleModal';
 import { GeneralArmyBar } from './components/GeneralArmyBar';
 import { ItalyMapCanvas } from './components/ItalyMapCanvas';
 import { PeaceDealModal } from './components/PeaceDealModal';
 import { RankingModal } from './components/RankingModal';
 import { TacticalInspector } from './components/TacticalInspector';
 import { TitleScreen } from './components/TitleScreen';
-import { TopAlertsBar, WarOverviewModal } from './components/TopAlertsAndWarModal';
+import {
+  CreateFactionModal,
+  CurrentWarsModal,
+  TopAlertsBar,
+  WarOverviewModal,
+} from './components/TopAlertsAndWarModal';
 import { TopBar } from './components/TopBar';
 import { TopLeftHub } from './components/TopLeftHub';
 import {
@@ -16,9 +22,11 @@ import {
   computeDivisionStats,
   computeFrontlineProvinces,
   createInitialGameState,
+  createPlayerFaction,
   DISPATCH_DURATION_DAYS,
   enactFormable,
   evaluateAllianceScore,
+  executeConsoleCommand,
   formOrJoinAlliance,
   getEffectiveCountryIndustry,
   leaveAllianceOrFaction,
@@ -171,7 +179,23 @@ export default function App() {
   const [activeHubTab, setActiveHubTab] = useState<HubTab | null>(null);
   const [planDrawMode, setPlanDrawMode] = useState<PlanDrawMode>(null);
   const [showWarModal, setShowWarModal] = useState<boolean>(false);
+  const [showCurrentWarsModal, setShowCurrentWarsModal] = useState<boolean>(false);
+  const [showCreateFactionModal, setShowCreateFactionModal] = useState<boolean>(false);
+  const [showConsoleModal, setShowConsoleModal] = useState<boolean>(false);
+  const [consoleLogs, setConsoleLogs] = useState<ConsoleLogEntry[]>([]);
   const [hoveredFormableStateIds, setHoveredFormableStateIds] = useState<string[]>([]);
+  const previousSpeedRef = useRef<1 | 2 | 3 | 4 | 5>(1);
+
+  const handleSetSpeed = useCallback((speed: 0 | 1 | 2 | 3 | 4 | 5) => {
+    setGameState((prev) => {
+      if (speed !== 0) {
+        previousSpeedRef.current = speed;
+      } else if (prev.speed !== 0) {
+        previousSpeedRef.current = prev.speed;
+      }
+      return { ...prev, speed };
+    });
+  }, []);
 
   useEffect(() => {
     document.body.dataset.state = gameState.phase;
@@ -253,16 +277,34 @@ export default function App() {
         if (e.key === 's' || e.key === 'S') {
           e.preventDefault();
           handleSelectHalfDivisions();
+        } else if (e.key === '`' || e.key === '~') {
+          e.preventDefault();
+          setShowConsoleModal((cur) => !cur);
         } else if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
           e.preventDefault();
-          if (showWarModal) {
+          if (showConsoleModal) {
+            setShowConsoleModal(false);
+          } else if (showCreateFactionModal) {
+            setShowCreateFactionModal(false);
+          } else if (showCurrentWarsModal) {
+            setShowCurrentWarsModal(false);
+          } else if (showWarModal) {
             setShowWarModal(false);
           } else {
             setGameState((prev) => ({ ...prev, phase: 'paused' }));
           }
-        } else if (e.key === ' ') {
+        } else if (e.code === 'Space' || e.key === ' ') {
           e.preventDefault();
-          setGameState((prev) => ({ ...prev, speed: prev.speed === 0 ? 1 : 0 }));
+          if (document.activeElement instanceof HTMLButtonElement) {
+            document.activeElement.blur();
+          }
+          setGameState((prev) => {
+            if (prev.speed === 0) {
+              return { ...prev, speed: previousSpeedRef.current || 1 };
+            }
+            previousSpeedRef.current = prev.speed;
+            return { ...prev, speed: 0 };
+          });
         }
       } else if (gameState.phase === 'paused') {
         if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
@@ -274,7 +316,15 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [gameState.phase, handleSelectHalfDivisions, handleStartCampaign, showWarModal]);
+  }, [
+    gameState.phase,
+    handleSelectHalfDivisions,
+    handleStartCampaign,
+    showConsoleModal,
+    showCreateFactionModal,
+    showCurrentWarsModal,
+    showWarModal,
+  ]);
 
   const handleSelectProvince = (provinceId: string) => {
     if (gameState.phase === 'title') {
@@ -600,10 +650,56 @@ export default function App() {
     });
   };
 
+  const handleCreateFaction = (customName?: string) => {
+    setGameState((prev) => {
+      const next = cloneState(prev);
+      if (!createPlayerFaction(next, next.playerCountryId, customName)) return prev;
+      return next;
+    });
+  };
+
+  const handleRunConsoleCommand = (rawCommand: string) => {
+    let capturedLines: string[] = [];
+    let capturedOk = false;
+    let switchedToRegion: string | null = null;
+
+    setGameState((prev) => {
+      const next = cloneState(prev);
+      const res = executeConsoleCommand(next, rawCommand);
+      capturedLines = res.lines;
+      capturedOk = res.ok;
+      if (res.switchedTag) {
+        switchedToRegion = next.playerCountryId;
+      }
+      return res.ok ? next : prev;
+    });
+
+    if (switchedToRegion) {
+      setSelectedRegionId(switchedToRegion);
+      setPlanDrawMode(null);
+      setHoveredFormableStateIds([]);
+    }
+
+    setConsoleLogs((prev) => [
+      ...prev.slice(-40),
+      {
+        id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        command: rawCommand,
+        lines: capturedLines,
+        ok: capturedOk,
+      },
+    ]);
+  };
+
   const handlePlayAgain = () => {
     setActiveHubTab(null);
     setPlanDrawMode(null);
     setShowWarModal(false);
+    setShowCurrentWarsModal(false);
+    setShowCreateFactionModal(false);
+    setShowConsoleModal(false);
+    setConsoleLogs([]);
+    previousSpeedRef.current = 1;
     setGameState(createInitialGameState(selectedRegionId));
   };
 
@@ -635,13 +731,14 @@ export default function App() {
         <>
           <TopBar
             gameState={gameState}
-            onSetSpeed={(speed) => setGameState((p) => ({ ...p, speed }))}
+            onSetSpeed={handleSetSpeed}
             onTogglePauseModal={() =>
               setGameState((p) => ({
                 ...p,
                 phase: p.phase === 'paused' ? 'playing' : 'paused',
               }))
             }
+            onOpenConsole={() => setShowConsoleModal(true)}
           />
 
           <TopAlertsBar
@@ -665,8 +762,8 @@ export default function App() {
             onEnactFormable={handleEnactFormable}
             onHoverFormable={setHoveredFormableStateIds}
             onDeclareWar={handleDeclareWar}
-            onAllyCountry={handleAllyCountry}
-            onLeaveFaction={handleLeaveFaction}
+            onOpenCreateFaction={() => setShowCreateFactionModal(true)}
+            onOpenCurrentWars={() => setShowCurrentWarsModal(true)}
             onMoveNavy={handleMoveNavy}
             onLoadCarrierAir={handleLoadCarrierAir}
           />
@@ -676,7 +773,6 @@ export default function App() {
           <GeneralArmyBar
             gameState={gameState}
             planDrawMode={planDrawMode}
-            onSelectHalfDivisions={handleSelectHalfDivisions}
             onClearDivisionSelection={() =>
               setGameState((p) => ({ ...p, selectedDivisionIds: [] }))
             }
@@ -711,12 +807,24 @@ export default function App() {
                   offensiveActive: false,
                   backlineProvinces: [],
                 };
+                for (const did of next.selectedDivisionIds) {
+                  const div = next.divisions[did];
+                  if (div && div.countryId === next.playerCountryId) {
+                    div.generalId = gid;
+                  }
+                }
                 next.selectedGeneralId = gid;
                 return next;
               })
             }
             onSelectGeneral={(generalId) =>
-              setGameState((p) => ({ ...p, selectedGeneralId: generalId }))
+              setGameState((p) => ({
+                ...p,
+                selectedGeneralId: generalId,
+                selectedDivisionIds: Object.values(p.divisions)
+                  .filter((d) => d.countryId === p.playerCountryId && d.generalId === generalId)
+                  .map((d) => d.id),
+              }))
             }
             onSetPlanDrawMode={setPlanDrawMode}
             onToggleOffensive={(generalId) =>
@@ -744,6 +852,35 @@ export default function App() {
         <WarOverviewModal
           gameState={gameState}
           onClose={() => setShowWarModal(false)}
+        />
+      )}
+
+      {/* Global Current Wars Modal */}
+      {showCurrentWarsModal && (
+        <CurrentWarsModal
+          gameState={gameState}
+          onClose={() => setShowCurrentWarsModal(false)}
+        />
+      )}
+
+      {/* Create / Manage Faction Modal */}
+      {showCreateFactionModal && (
+        <CreateFactionModal
+          gameState={gameState}
+          onCreateFaction={handleCreateFaction}
+          onAllyCountry={handleAllyCountry}
+          onLeaveFaction={handleLeaveFaction}
+          onClose={() => setShowCreateFactionModal(false)}
+        />
+      )}
+
+      {/* Console Modal */}
+      {showConsoleModal && (
+        <ConsoleModal
+          gameState={gameState}
+          logs={consoleLogs}
+          onExecute={handleRunConsoleCommand}
+          onClose={() => setShowConsoleModal(false)}
         />
       )}
 

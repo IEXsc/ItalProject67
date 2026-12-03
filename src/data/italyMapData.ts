@@ -10,6 +10,7 @@ import {
 
 export interface RegionSeed {
   id: string;
+  tag: string;
   name: string;
   color: string;
   flagId: string;
@@ -146,6 +147,7 @@ const SARDINIA_LATLON: [number, number][] = [
 export const REGION_SEEDS: RegionSeed[] = [
   {
     id: 'piedmont',
+    tag: 'PIE',
     name: 'Piedmont',
     color: '#2563eb',
     flagId: 'piedmont',
@@ -215,6 +217,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'aosta_valley',
+    tag: 'AOS',
     name: 'Aosta Valley',
     color: '#0891b2',
     flagId: 'aosta_valley',
@@ -268,6 +271,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'lombardy',
+    tag: 'LOM',
     name: 'Lombardy',
     color: '#16a34a',
     flagId: 'lombardy',
@@ -351,6 +355,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'trentino',
+    tag: 'TRE',
     name: 'Trentino-Alto Adige',
     color: '#059669',
     flagId: 'trentino',
@@ -405,6 +410,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'veneto',
+    tag: 'VEN',
     name: 'Veneto',
     color: '#d97706',
     flagId: 'veneto',
@@ -474,6 +480,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'friuli',
+    tag: 'FVG',
     name: 'Friuli-Venezia Giulia',
     color: '#0284c7',
     flagId: 'friuli',
@@ -528,6 +535,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'liguria',
+    tag: 'LIG',
     name: 'Liguria',
     color: '#0d9488',
     flagId: 'liguria',
@@ -583,6 +591,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'emilia_romagna',
+    tag: 'EMI',
     name: 'Emilia-Romagna',
     color: '#dc2626',
     flagId: 'emilia_romagna',
@@ -653,6 +662,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'tuscany',
+    tag: 'TUS',
     name: 'Tuscany',
     color: '#9333ea',
     flagId: 'tuscany',
@@ -723,6 +733,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'umbria',
+    tag: 'UMB',
     name: 'Umbria',
     color: '#15803d',
     flagId: 'umbria',
@@ -777,6 +788,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'marche',
+    tag: 'MAR',
     name: 'Marche',
     color: '#ca8a04',
     flagId: 'marche',
@@ -832,6 +844,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'lazio',
+    tag: 'LAZ',
     name: 'Lazio',
     color: '#eab308',
     flagId: 'lazio',
@@ -901,6 +914,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'abruzzo',
+    tag: 'ABR',
     name: 'Abruzzo',
     color: '#10b981',
     flagId: 'abruzzo',
@@ -955,6 +969,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'molise',
+    tag: 'MOL',
     name: 'Molise',
     color: '#6366f1',
     flagId: 'molise',
@@ -1008,6 +1023,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'campania',
+    tag: 'CAM',
     name: 'Campania',
     color: '#0ea5e9',
     flagId: 'campania',
@@ -1076,6 +1092,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'apulia',
+    tag: 'APU',
     name: 'Apulia',
     color: '#22c55e',
     flagId: 'apulia',
@@ -1145,6 +1162,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'basilicata',
+    tag: 'BAS',
     name: 'Basilicata',
     color: '#65a30d',
     flagId: 'basilicata',
@@ -1198,6 +1216,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'calabria',
+    tag: 'CAL',
     name: 'Calabria',
     color: '#14b8a6',
     flagId: 'calabria',
@@ -1253,6 +1272,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'sicily',
+    tag: 'SIC',
     name: 'Sicily',
     color: '#f59e0b',
     flagId: 'sicily',
@@ -1323,6 +1343,7 @@ export const REGION_SEEDS: RegionSeed[] = [
   },
   {
     id: 'sardinia',
+    tag: 'SAR',
     name: 'Sardinia',
     color: '#e11d48',
     flagId: 'sardinia',
@@ -1780,6 +1801,158 @@ function edgesShareSegment(polyA: Point[], polyB: Point[]): boolean {
   return contactsOnA >= 1 && contactsOnB >= 1;
 }
 
+export function getProvincePolygonArea(poly: Point[]): number {
+  return Math.abs(signedArea2(poly)) * 0.5;
+}
+
+function snapNearVertices(poly: Point[], refVerts: Point[], tol = 0.95): Point[] {
+  return poly.map((v) => {
+    let best = v;
+    let bestD = tol;
+    for (const rv of refVerts) {
+      const d = Math.hypot(v.x - rv.x, v.y - rv.y);
+      if (d <= bestD) {
+        bestD = d;
+        best = rv;
+      }
+    }
+    return best;
+  });
+}
+
+function subdividePolygonByOpponentVertices(poly: Point[], opponent: Point[]): Point[] {
+  const pts = ensureCWScreen(dedupeConsecutive(poly, 1e-2));
+  if (pts.length < 3) return pts;
+  const out: Point[] = [];
+  const thrSq = 0.95 * 0.95;
+
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    out.push(a);
+
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    if (len2 < 1e-4) continue;
+
+    const splits: { t: number; pt: Point }[] = [];
+    for (const v of opponent) {
+      if (Math.hypot(v.x - a.x, v.y - a.y) <= 0.95 || Math.hypot(v.x - b.x, v.y - b.y) <= 0.95) {
+        continue;
+      }
+      const t = ((v.x - a.x) * dx + (v.y - a.y) * dy) / len2;
+      if (t <= 1e-4 || t >= 1 - 1e-4) continue;
+      const px = a.x + t * dx;
+      const py = a.y + t * dy;
+      if ((v.x - px) ** 2 + (v.y - py) ** 2 <= thrSq) {
+        splits.push({ t, pt: { x: v.x, y: v.y } });
+      }
+    }
+    splits.sort((u, v) => u.t - v.t);
+    for (const s of splits) {
+      out.push(s.pt);
+    }
+  }
+  return dedupeConsecutive(out, 0.25);
+}
+
+export function unionAdjacentPolygons(polyA: Point[], polyB: Point[]): Point[] | null {
+  const cleanA = ensureCWScreen(dedupeConsecutive(polyA, 0.25));
+  const cleanB = snapNearVertices(ensureCWScreen(dedupeConsecutive(polyB, 0.25)), cleanA, 1.1);
+  const subA = subdividePolygonByOpponentVertices(cleanA, cleanB);
+  const subB = subdividePolygonByOpponentVertices(cleanB, subA);
+  if (subA.length < 3 || subB.length < 3) return null;
+
+  interface DirEdge {
+    a: Point;
+    b: Point;
+    removed: boolean;
+  }
+  const pool: DirEdge[] = [];
+  for (let i = 0; i < subA.length; i++) {
+    pool.push({ a: subA[i], b: subA[(i + 1) % subA.length], removed: false });
+  }
+  const bStart = pool.length;
+  for (let i = 0; i < subB.length; i++) {
+    pool.push({ a: subB[i], b: subB[(i + 1) % subB.length], removed: false });
+  }
+
+  const tol = 1.35;
+  let canceled = 0;
+  for (let i = 0; i < bStart; i++) {
+    const e1 = pool[i];
+    if (e1.removed) continue;
+    for (let j = bStart; j < pool.length; j++) {
+      const e2 = pool[j];
+      if (e2.removed) continue;
+      if (
+        Math.hypot(e1.a.x - e2.b.x, e1.a.y - e2.b.y) <= tol &&
+        Math.hypot(e1.b.x - e2.a.x, e1.b.y - e2.a.y) <= tol
+      ) {
+        e1.removed = true;
+        e2.removed = true;
+        canceled++;
+        break;
+      }
+    }
+  }
+
+  if (canceled === 0) return null;
+
+  const remaining = pool.filter((e) => !e.removed);
+  if (remaining.length < 3) return null;
+
+  const used = new Array<boolean>(remaining.length).fill(false);
+  const loops: Point[][] = [];
+
+  for (let startIdx = 0; startIdx < remaining.length; startIdx++) {
+    if (used[startIdx]) continue;
+    const loop: Point[] = [];
+    let curIdx = startIdx;
+    let steps = 0;
+    let closed = false;
+
+    while (curIdx !== -1 && !used[curIdx] && steps <= remaining.length) {
+      used[curIdx] = true;
+      const edge = remaining[curIdx];
+      loop.push(edge.a);
+      steps++;
+
+      if (
+        loop.length >= 3 &&
+        Math.hypot(edge.b.x - remaining[startIdx].a.x, edge.b.y - remaining[startIdx].a.y) <= tol
+      ) {
+        closed = true;
+        break;
+      }
+
+      let bestNext = -1;
+      let bestDist = tol;
+      for (let k = 0; k < remaining.length; k++) {
+        if (used[k]) continue;
+        const d = Math.hypot(edge.b.x - remaining[k].a.x, edge.b.y - remaining[k].a.y);
+        if (d <= bestDist) {
+          bestDist = d;
+          bestNext = k;
+        }
+      }
+      curIdx = bestNext;
+    }
+
+    if (closed) {
+      const clean = removeCollinear(dedupeConsecutive(loop, 0.05));
+      if (clean.length >= 3 && getProvincePolygonArea(clean) > 0.5) {
+        loops.push(ensureCWScreen(clean));
+      }
+    }
+  }
+
+  if (loops.length === 0) return null;
+  loops.sort((x, y) => getProvincePolygonArea(y) - getProvincePolygonArea(x));
+  return loops[0];
+}
+
 function createMulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -1828,7 +2001,7 @@ function perturbInteriorEdges(poly: Point[], massPoly: Point[], seed: number): P
 
     const nx = -dy / len;
     const ny = dx / len;
-    const amp = Math.min(4.2, len * 0.17);
+    const amp = Math.min(2.2, len * 0.1);
     const n1 = symmetricEdgeNoise(a, b, seed);
     out.push({
       x: Math.round((mid.x + nx * amp * n1) * 100) / 100,
@@ -2201,12 +2374,15 @@ export function buildItalyMap(seed?: number): BuiltItalyMap {
           }
         }
 
-        // Vary sub-province count (2..5, uniting some zones) and place irregular asymmetric seeds
+        // Vary sub-province count (2..5, uniting some zones) and stabilize Bologna as baseline size
         const subCountChoices = [2, 3, 3, 4, 4, 5];
-        const subCount = subCountChoices[Math.floor(rng() * subCountChoices.length)];
-        const baseTheta = rng() * Math.PI * 2;
-        const stretchX = 0.75 + rng() * 0.65;
-        const stretchY = 0.75 + rng() * 0.65;
+        const subCount =
+          p.id === 'pr_bologna'
+            ? 3
+            : subCountChoices[Math.floor(rng() * subCountChoices.length)];
+        const baseTheta = p.id === 'pr_bologna' ? 0.45 : rng() * Math.PI * 2;
+        const stretchX = p.id === 'pr_bologna' ? 1.0 : 0.75 + rng() * 0.65;
+        const stretchY = p.id === 'pr_bologna' ? 1.0 : 0.75 + rng() * 0.65;
 
         for (let sub = 0; sub < subCount; sub++) {
           const subId = sub === 0 ? p.id : `${p.id}_s${sub}`;
@@ -2214,14 +2390,19 @@ export function buildItalyMap(seed?: number): BuiltItalyMap {
 
           let pt: Point;
           if (sub === 0) {
-            const jLat = (rng() - 0.5) * 0.032;
-            const jLon = (rng() - 0.5) * 0.042;
+            const jLat = p.id === 'pr_bologna' ? 0 : (rng() - 0.5) * 0.032;
+            const jLon = p.id === 'pr_bologna' ? 0 : (rng() - 0.5) * 0.042;
             pt = latLonToXY(p.lat + jLat, p.lon + jLon);
             if (!pointInPolygonXY(pt, massPoly)) pt = { ...basePt };
           } else {
-            const ang = baseTheta + ((sub - 1) / Math.max(1, subCount - 1)) * Math.PI * 2 + (rng() - 0.5) * 0.75;
-            const radLat = (0.042 + rng() * 0.072) * stretchY;
-            const radLon = (0.052 + rng() * 0.095) * stretchX;
+            const ang =
+              p.id === 'pr_bologna'
+                ? baseTheta + ((sub - 1) / 2) * Math.PI * 2
+                : baseTheta +
+                  ((sub - 1) / Math.max(1, subCount - 1)) * Math.PI * 2 +
+                  (rng() - 0.5) * 0.75;
+            const radLat = (p.id === 'pr_bologna' ? 0.095 : 0.042 + rng() * 0.072) * stretchY;
+            const radLon = (p.id === 'pr_bologna' ? 0.125 : 0.052 + rng() * 0.095) * stretchX;
             pt = latLonToXY(p.lat + Math.sin(ang) * radLat, p.lon + Math.cos(ang) * radLon);
           }
 
@@ -2339,6 +2520,15 @@ export function buildItalyMap(seed?: number): BuiltItalyMap {
     { x: -20, y: MAP_HEIGHT + 20 },
   ];
 
+  const rawCellById: Record<
+    string,
+    {
+      seed: (typeof seedsByMass)['mainland'][number];
+      massPoly: Point[];
+      rawPoly: Point[];
+    }
+  > = {};
+
   for (const mass of ['mainland', 'sicily', 'sardinia'] as const) {
     const seeds = seedsByMass[mass];
     const basePoly = landmassPolys[mass];
@@ -2375,36 +2565,287 @@ export function buildItalyMap(seed?: number): BuiltItalyMap {
           : [];
       const rawPoly =
         clippedLand.length >= 3
-          ? clippedLand
+          ? ensureCWScreen(clippedLand)
           : [
               { x: s.pt.x - 4, y: s.pt.y - 4 },
               { x: s.pt.x + 4, y: s.pt.y - 4 },
               { x: s.pt.x + 4, y: s.pt.y + 4 },
               { x: s.pt.x - 4, y: s.pt.y + 4 },
             ];
-      const finalPoly = perturbInteriorEdges(rawPoly, basePoly, effectiveSeed);
-      const centroid = polygonCentroid(finalPoly);
-      const victoryPoints =
-        s.isCapital || s.terrain === 'City' ? 5 : s.city ? 2 : 0.5;
-
-      provinces[s.id] = {
-        id: s.id,
-        name: s.name,
-        stateId: s.stateId,
-        regionId: s.regionId,
-        terrain: s.terrain,
-        polygon: finalPoly,
-        centroid,
-        neighbors: [],
-        riverNeighbors: [],
-        isCoastal: false,
-        isCapital: s.isCapital,
-        victoryPoints,
-        city: s.city ? { ...s.city, x: centroid.x, y: centroid.y } : undefined,
-        ownerId: s.regionId,
-        controllerId: s.regionId,
-      };
+      rawCellById[s.id] = { seed: s, massPoly: basePoly, rawPoly };
     }
+  }
+
+  // Fuse provinces smaller than Bologna's province into adjacent same-state neighbors
+  const bolognaArea = rawCellById['pr_bologna']
+    ? getProvincePolygonArea(rawCellById['pr_bologna'].rawPoly)
+    : 220;
+
+  for (let iter = 0; iter < 1500; iter++) {
+    const candidates = Object.keys(rawCellById)
+      .filter((pid) => {
+        if (pid === 'pr_bologna') return false;
+        const entry = rawCellById[pid];
+        const st = states[entry.seed.stateId];
+        if (!st || st.provinceIds.length <= 3) return false;
+        return getProvincePolygonArea(entry.rawPoly) < bolognaArea - 0.5;
+      })
+      .sort(
+        (a, b) =>
+          getProvincePolygonArea(rawCellById[a].rawPoly) -
+          getProvincePolygonArea(rawCellById[b].rawPoly)
+      );
+
+    if (candidates.length === 0) break;
+
+    let fusedThisPass = false;
+    for (const smallId of candidates) {
+      const smallEntry = rawCellById[smallId];
+      if (!smallEntry) continue;
+      const st = states[smallEntry.seed.stateId];
+      if (!st || st.provinceIds.length <= 3) continue;
+      const smallArea = getProvincePolygonArea(smallEntry.rawPoly);
+
+      const adjacentSameStateNeighbors = st.provinceIds
+        .filter(
+          (nid) =>
+            nid !== smallId &&
+            nid !== 'pr_bologna' &&
+            !!rawCellById[nid] &&
+            edgesShareSegment(smallEntry.rawPoly, rawCellById[nid].rawPoly)
+        )
+        .map((nid) => ({
+          nid,
+          area: getProvincePolygonArea(rawCellById[nid].rawPoly),
+          sameState: true,
+          bothCities: !!smallEntry.seed.city && !!rawCellById[nid].seed.city,
+        }));
+
+      const adjacentSameRegionNeighbors = Object.keys(rawCellById)
+        .filter(
+          (nid) =>
+            nid !== smallId &&
+            nid !== 'pr_bologna' &&
+            rawCellById[nid].seed.regionId === smallEntry.seed.regionId &&
+            rawCellById[nid].seed.stateId !== smallEntry.seed.stateId &&
+            edgesShareSegment(smallEntry.rawPoly, rawCellById[nid].rawPoly)
+        )
+        .map((nid) => ({
+          nid,
+          area: getProvincePolygonArea(rawCellById[nid].rawPoly),
+          sameState: false,
+          bothCities: !!smallEntry.seed.city && !!rawCellById[nid].seed.city,
+        }));
+
+      const neighborCandidates = [...adjacentSameStateNeighbors, ...adjacentSameRegionNeighbors];
+
+      neighborCandidates.sort((a, b) => {
+        if (a.sameState !== b.sameState) return a.sameState ? -1 : 1;
+        if (a.bothCities !== b.bothCities) return a.bothCities ? 1 : -1;
+        return a.area - b.area;
+      });
+
+      for (const { nid, area: neighborArea } of neighborCandidates) {
+        const neighborEntry = rawCellById[nid];
+        const merged = unionAdjacentPolygons(smallEntry.rawPoly, neighborEntry.rawPoly);
+        if (!merged || merged.length < 3) continue;
+        const mergedArea = getProvincePolygonArea(merged);
+        const expectedArea = smallArea + neighborArea;
+        if (Math.abs(mergedArea - expectedArea) > Math.max(12, expectedArea * 0.12)) continue;
+
+        const keepPriority = (id: string) => {
+          const s = rawCellById[id].seed;
+          return (
+            (s.isCapital ? 1000 : 0) +
+            (id === 'pr_bologna' ? 500 : 0) +
+            (!id.includes('_s') ? 100 : 0) +
+            (s.city ? 20 : 0)
+          );
+        };
+        const smallCanBeAbsorbed = (states[smallEntry.seed.stateId]?.provinceIds.length ?? 0) > 3;
+        const neighborCanBeAbsorbed = (states[neighborEntry.seed.stateId]?.provinceIds.length ?? 0) > 3;
+        if (!smallCanBeAbsorbed && !neighborCanBeAbsorbed) continue;
+
+        let survivorId = keepPriority(smallId) >= keepPriority(nid) ? smallId : nid;
+        if (survivorId === smallId && !neighborCanBeAbsorbed) survivorId = nid;
+        if (survivorId === nid && !smallCanBeAbsorbed) survivorId = smallId;
+
+        const absorbedId = survivorId === smallId ? nid : smallId;
+        const surv = rawCellById[survivorId];
+        const abs = rawCellById[absorbedId];
+        const absState = states[abs.seed.stateId];
+        const survState = states[surv.seed.stateId];
+
+        surv.rawPoly = merged;
+        if (abs.seed.isCapital) surv.seed.isCapital = true;
+        if (abs.seed.city && !surv.seed.city) surv.seed.city = { ...abs.seed.city };
+        if (abs.seed.city?.isBigCity && surv.seed.city) surv.seed.city.isBigCity = true;
+        if (abs.seed.terrain === 'City' && surv.seed.terrain !== 'City') surv.seed.terrain = 'City';
+        if (abs.seed.isRiverBorder) surv.seed.isRiverBorder = true;
+
+        if (absState) {
+          absState.provinceIds = absState.provinceIds.filter((pid) => pid !== absorbedId);
+          if (absState.capitalProvinceId === absorbedId) {
+            absState.capitalProvinceId =
+              absState.id === survState?.id ? survivorId : absState.provinceIds[0];
+          }
+        }
+        delete rawCellById[absorbedId];
+        fusedThisPass = true;
+        break;
+      }
+      if (fusedThisPass) break;
+    }
+
+    if (!fusedThisPass) break;
+  }
+
+  // Apply interior edge perturbation, then run a second fusion pass against Bologna's perturbed area
+  for (const entry of Object.values(rawCellById)) {
+    entry.rawPoly = perturbInteriorEdges(entry.rawPoly, entry.massPoly, effectiveSeed);
+  }
+  const finalBolognaArea = rawCellById['pr_bologna']
+    ? getProvincePolygonArea(rawCellById['pr_bologna'].rawPoly)
+    : bolognaArea;
+
+  for (let iter = 0; iter < 500; iter++) {
+    const candidates = Object.keys(rawCellById)
+      .filter((pid) => {
+        if (pid === 'pr_bologna') return false;
+        const entry = rawCellById[pid];
+        const st = states[entry.seed.stateId];
+        if (!st || st.provinceIds.length <= 3) return false;
+        return getProvincePolygonArea(entry.rawPoly) < finalBolognaArea - 0.5;
+      })
+      .sort(
+        (a, b) =>
+          getProvincePolygonArea(rawCellById[a].rawPoly) -
+          getProvincePolygonArea(rawCellById[b].rawPoly)
+      );
+    if (candidates.length === 0) break;
+
+    let fusedThisPass = false;
+    for (const smallId of candidates) {
+      const smallEntry = rawCellById[smallId];
+      if (!smallEntry) continue;
+      const st = states[smallEntry.seed.stateId];
+      if (!st || st.provinceIds.length <= 3) continue;
+      const smallArea = getProvincePolygonArea(smallEntry.rawPoly);
+
+      const adjSameState = st.provinceIds
+        .filter(
+          (nid) =>
+            nid !== smallId &&
+            nid !== 'pr_bologna' &&
+            !!rawCellById[nid] &&
+            edgesShareSegment(smallEntry.rawPoly, rawCellById[nid].rawPoly)
+        )
+        .map((nid) => ({
+          nid,
+          area: getProvincePolygonArea(rawCellById[nid].rawPoly),
+          sameState: true,
+          bothCities: !!smallEntry.seed.city && !!rawCellById[nid].seed.city,
+        }));
+      const adjSameRegion = Object.keys(rawCellById)
+        .filter(
+          (nid) =>
+            nid !== smallId &&
+            nid !== 'pr_bologna' &&
+            rawCellById[nid].seed.regionId === smallEntry.seed.regionId &&
+            rawCellById[nid].seed.stateId !== smallEntry.seed.stateId &&
+            edgesShareSegment(smallEntry.rawPoly, rawCellById[nid].rawPoly)
+        )
+        .map((nid) => ({
+          nid,
+          area: getProvincePolygonArea(rawCellById[nid].rawPoly),
+          sameState: false,
+          bothCities: !!smallEntry.seed.city && !!rawCellById[nid].seed.city,
+        }));
+
+      const neighborCandidates = [...adjSameState, ...adjSameRegion].sort((a, b) => {
+        if (a.sameState !== b.sameState) return a.sameState ? -1 : 1;
+        if (a.bothCities !== b.bothCities) return a.bothCities ? 1 : -1;
+        return a.area - b.area;
+      });
+
+      for (const { nid, area: neighborArea } of neighborCandidates) {
+        const neighborEntry = rawCellById[nid];
+        const merged = unionAdjacentPolygons(smallEntry.rawPoly, neighborEntry.rawPoly);
+        if (!merged || merged.length < 3) continue;
+        const mergedArea = getProvincePolygonArea(merged);
+        const expectedArea = smallArea + neighborArea;
+        if (Math.abs(mergedArea - expectedArea) > Math.max(12, expectedArea * 0.12)) continue;
+
+        const keepPriority = (id: string) => {
+          const s = rawCellById[id].seed;
+          return (
+            (s.isCapital ? 1000 : 0) +
+            (id === 'pr_bologna' ? 500 : 0) +
+            (!id.includes('_s') ? 100 : 0) +
+            (s.city ? 20 : 0)
+          );
+        };
+        const smallCanBeAbsorbed = (states[smallEntry.seed.stateId]?.provinceIds.length ?? 0) > 3;
+        const neighborCanBeAbsorbed = (states[neighborEntry.seed.stateId]?.provinceIds.length ?? 0) > 3;
+        if (!smallCanBeAbsorbed && !neighborCanBeAbsorbed) continue;
+
+        let survivorId = keepPriority(smallId) >= keepPriority(nid) ? smallId : nid;
+        if (survivorId === smallId && !neighborCanBeAbsorbed) survivorId = nid;
+        if (survivorId === nid && !smallCanBeAbsorbed) survivorId = smallId;
+
+        const absorbedId = survivorId === smallId ? nid : smallId;
+        const surv = rawCellById[survivorId];
+        const abs = rawCellById[absorbedId];
+        const absState = states[abs.seed.stateId];
+        const survState = states[surv.seed.stateId];
+
+        surv.rawPoly = merged;
+        if (abs.seed.isCapital) surv.seed.isCapital = true;
+        if (abs.seed.city && !surv.seed.city) surv.seed.city = { ...abs.seed.city };
+        if (abs.seed.city?.isBigCity && surv.seed.city) surv.seed.city.isBigCity = true;
+        if (abs.seed.terrain === 'City' && surv.seed.terrain !== 'City') surv.seed.terrain = 'City';
+        if (abs.seed.isRiverBorder) surv.seed.isRiverBorder = true;
+
+        if (absState) {
+          absState.provinceIds = absState.provinceIds.filter((pid) => pid !== absorbedId);
+          if (absState.capitalProvinceId === absorbedId) {
+            absState.capitalProvinceId =
+              absState.id === survState?.id ? survivorId : absState.provinceIds[0];
+          }
+        }
+        delete rawCellById[absorbedId];
+        fusedThisPass = true;
+        break;
+      }
+      if (fusedThisPass) break;
+    }
+    if (!fusedThisPass) break;
+  }
+
+  for (const entry of Object.values(rawCellById)) {
+    const s = entry.seed;
+    const finalPoly = entry.rawPoly;
+    const centroid = polygonCentroid(finalPoly);
+    const victoryPoints =
+      s.isCapital || s.terrain === 'City' ? 5 : s.city ? 2 : 0.5;
+
+    provinces[s.id] = {
+      id: s.id,
+      name: s.name,
+      stateId: s.stateId,
+      regionId: s.regionId,
+      terrain: s.terrain,
+      polygon: finalPoly,
+      centroid,
+      neighbors: [],
+      riverNeighbors: [],
+      isCoastal: false,
+      isCapital: s.isCapital,
+      victoryPoints,
+      city: s.city ? { ...s.city, x: centroid.x, y: centroid.y } : undefined,
+      ownerId: s.regionId,
+      controllerId: s.regionId,
+    };
   }
 
   // Ensure every region has a capital province assigned cleanly
@@ -2474,21 +2915,14 @@ export function buildItalyMap(seed?: number): BuiltItalyMap {
   }
 
   // Mark river crossings for Po river & southern border provinces
-  for (const region of REGION_SEEDS) {
-    for (const st of region.states) {
-      for (const p of st.provinces) {
-        if (p.isRiverBorder) {
-          for (const subId of [p.id, `${p.id}_s1`, `${p.id}_s2`, `${p.id}_s3`, `${p.id}_s4`]) {
-            const subProv = provinces[subId];
-            if (!subProv) continue;
-            for (const nid of subProv.neighbors) {
-              if (provinces[nid].regionId !== region.id) {
-                if (!subProv.riverNeighbors.includes(nid)) subProv.riverNeighbors.push(nid);
-                if (!provinces[nid].riverNeighbors.includes(subId)) provinces[nid].riverNeighbors.push(subId);
-              }
-            }
-          }
-        }
+  for (const [pid, entry] of Object.entries(rawCellById)) {
+    if (!entry.seed.isRiverBorder) continue;
+    const subProv = provinces[pid];
+    if (!subProv) continue;
+    for (const nid of subProv.neighbors) {
+      if (provinces[nid] && provinces[nid].regionId !== subProv.regionId) {
+        if (!subProv.riverNeighbors.includes(nid)) subProv.riverNeighbors.push(nid);
+        if (!provinces[nid].riverNeighbors.includes(pid)) provinces[nid].riverNeighbors.push(pid);
       }
     }
   }

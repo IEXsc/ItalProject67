@@ -34,7 +34,7 @@ export type FormableId =
 
 export type MapMode = 'political' | 'faction' | 'strength';
 
-export type HubTab = 'build' | 'production' | 'forces' | 'decisions' | 'diplo' | 'equipment';
+export type HubTab = 'build' | 'production' | 'forces' | 'decisions' | 'equipment';
 
 export type PlanDrawMode =
   | null
@@ -214,6 +214,7 @@ export interface PendingWarGoal {
 
 export interface Country {
   id: string;
+  tag: string;
   name: string;
   originalRegionId: string;
   color: string;
@@ -333,4 +334,5 @@ export interface GameState {
   pendingPeaceDeal: PendingPeaceDeal | null;
   rankings: CountryRankingEntry[] | null;
   notifications: PoliticalNotification[];
+  tdebugMode?: boolean;
 }

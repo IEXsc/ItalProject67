@@ -4,6 +4,7 @@ import { buildItalyMap, getFormables, REGION_SEEDS } from '../data/italyMapData'
 import {
   applyPeaceDeal,
   BUILDING_COSTS,
+  calculateDailyEquipmentProduction,
   calculateInitialInfrastructure,
   calculateNationalIndustryIndex,
   calculateRankings,
@@ -16,10 +17,16 @@ import {
   computeFrontlineProvinces,
   computeSupplyEncirclement,
   createInitialGameState,
+  createPlayerFaction,
   declareWar,
   enactFormable,
   evaluateAllianceScore,
+  executeConsoleCommand,
   formOrJoinAlliance,
+  getAllCurrentWars,
+  getCountryGdpOutputMult,
+  getCountryTotalGdp,
+  getDivisionTemplateLabel,
   getEffectiveCountryIndustry,
   getIdeologyModifiers,
   getInfrastructureBuildSpeedMult,
@@ -30,6 +37,7 @@ import {
   getVisibleNavies,
   getVisibleProvinceIds,
   getWarOverviewSummary,
+  getWillingFactionCandidates,
   gridSlotsToUnits,
   leaveAllianceOrFaction,
   MAX_CIVS_PER_BUILDING,
@@ -414,11 +422,30 @@ test('Map generates varied seeded province shapes, 100+ cities, and unique color
   const mapB = buildItalyMap(222222);
   const countA = Object.keys(mapA.provinces).length;
   const countB = Object.keys(mapB.provinces).length;
-  assert.ok(countA >= 500, `Expected >= 500 varied provinces, got ${countA}`);
-  assert.ok(countB >= 500, `Expected >= 500 varied provinces, got ${countB}`);
+  assert.ok(countA >= 180, `Expected >= 180 varied provinces, got ${countA}`);
+  assert.ok(countB >= 180, `Expected >= 180 varied provinces, got ${countB}`);
   assert.notEqual(
     JSON.stringify(mapA.provinces['pr_milano'].polygon),
     JSON.stringify(mapB.provinces['pr_milano'].polygon)
+  );
+
+  const polyArea = (pts: { x: number; y: number }[]) => {
+    let s = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      s += a.x * b.y - b.x * a.y;
+    }
+    return Math.abs(s) / 2;
+  };
+  const bolognaArea = polyArea(mapA.provinces['pr_bologna'].polygon);
+  const smallerInBigState = Object.values(mapA.provinces).filter(
+    (p) => polyArea(p.polygon) < bolognaArea - 0.5 && mapA.states[p.stateId].provinceIds.length > 3
+  );
+  assert.equal(
+    smallerInBigState.length,
+    0,
+    `No province in >3 province state should be smaller than Bologna (${bolognaArea.toFixed(1)}), found ${smallerInBigState.map((p) => p.id).join(', ')}`
   );
 
   const citiesCount = Object.values(mapA.provinces).filter((p) => !!p.city).length;
@@ -649,4 +676,170 @@ test('Generals spread stacked divisions across frontline provinces and 80% resis
   assert.equal(state.countries[rebelId!].atWarWith.includes('lombardy'), true);
   const rebelDivs = Object.values(state.divisions).filter((d) => d.countryId === rebelId);
   assert.equal(rebelDivs.length, 3);
+});
+
+test('calculateDailyEquipmentProduction matches simulation output and getDivisionTemplateLabel matches templates', () => {
+  const state = createInitialGameState('lombardy', 424242);
+  state.phase = 'playing';
+  const lombardy = state.countries['lombardy'];
+  lombardy.ideology = 'Center';
+  // Assign 4 mils solely to infantryEquipment so no budget contention occurs
+  lombardy.productionQueue = [
+    {
+      id: 'prod_test_inf',
+      kind: 'equipment',
+      itemType: 'infantryEquipment',
+      factoriesAssigned: 4,
+      progress: 0,
+    },
+  ];
+  const beforeInf = lombardy.equipment.infantryEquipment;
+  const expectedDaily = calculateDailyEquipmentProduction(state, 'lombardy', 'infantryEquipment', 4);
+  assert.ok(expectedDaily > 0);
+  assert.equal(calculateDailyEquipmentProduction(state, 'lombardy', 'infantryEquipment', 0), 0);
+
+  // Over 10 days, produced equipment should equal floor(10 * expectedDaily)
+  for (let i = 0; i < 10; i++) {
+    stepSimulationDay(state);
+  }
+  const gained = state.countries['lombardy'].equipment.infantryEquipment - beforeInf;
+  assert.equal(gained, Math.floor(expectedDaily * 10));
+
+  assert.equal(
+    getDivisionTemplateLabel(
+      { Infantry: 3, MBT: 0, Motorized: 0, Marine: 0, Mountaineer: 0 },
+      lombardy.templates
+    ),
+    'Divisione Fanteria'
+  );
+  assert.equal(
+    getDivisionTemplateLabel(
+      { Infantry: 1, MBT: 2, Motorized: 1, Marine: 0, Mountaineer: 0 },
+      lombardy.templates
+    ),
+    'Divisione Corazzata'
+  );
+  assert.equal(
+    getDivisionTemplateLabel(
+      { Infantry: 1, MBT: 0, Motorized: 0, Marine: 2, Mountaineer: 0 },
+      lombardy.templates
+    ),
+    '1 Inf · 2 Mar'
+  );
+});
+
+test('Capitulation returns controlled foreign provinces to owners and all 20 nations have unique 3-letter tags', () => {
+  const state = createInitialGameState('lombardy', 101010);
+  const tags = Object.values(state.countries).map((c) => c.tag);
+  assert.equal(tags.length, 20);
+  assert.equal(new Set(tags).size, 20);
+  for (const t of tags) {
+    assert.match(t, /^[A-Z]{3}$/);
+  }
+
+  // Liguria occupies a Lombardy province while Lombardy occupies Liguria to capitulation
+  declareWar(state, 'lombardy', 'liguria');
+  const lomProv = Object.values(state.provinces).find((p) => p.ownerId === 'lombardy')!;
+  lomProv.controllerId = 'liguria';
+
+  const ligProvs = Object.values(state.provinces).filter((p) => p.ownerId === 'liguria');
+  const totalVP = ligProvs.reduce((a, p) => a + p.victoryPoints, 0);
+  let occupiedVP = 0;
+  for (const p of ligProvs) {
+    if (occupiedVP / totalVP >= 0.82) break;
+    p.controllerId = 'lombardy';
+    occupiedVP += p.victoryPoints;
+  }
+
+  state.phase = 'playing';
+  stepSimulationDay(state);
+  assert.ok(state.pendingPeaceDeal);
+  assert.equal(lomProv.controllerId, 'lombardy');
+});
+
+test('Spawned player divisions start unassigned and console commands Tdebug, Annex, Tag work cleanly', () => {
+  const state = createInitialGameState('lombardy', 202020);
+  state.phase = 'playing';
+  const beforeDivIds = new Set(Object.keys(state.divisions));
+  state.countries['lombardy'].trainingQueue.push({
+    id: 'tr_test',
+    templateId: 'tpl_inf_lombardy',
+    name: 'Nuova Fanteria',
+    units: { Infantry: 3, MBT: 0, Motorized: 0, Marine: 0, Mountaineer: 0 },
+    targetProvinceId: state.countries['lombardy'].capitalProvinceId,
+    daysRemaining: 1,
+    totalDays: 14,
+  });
+  stepSimulationDay(state);
+  const spawned = Object.values(state.divisions).find(
+    (d) => d.countryId === 'lombardy' && !beforeDivIds.has(d.id)
+  );
+  assert.ok(spawned, 'Trained division should spawn');
+  assert.equal(spawned!.generalId, null, 'Player spawned division should have no general assigned');
+
+  const tdebugToggle = executeConsoleCommand(state, 'Tdebug');
+  assert.equal(tdebugToggle.ok, true);
+  assert.equal(state.tdebugMode, true);
+  assert.ok(tdebugToggle.lines.some((l) => l.includes('[LOM]')));
+
+  const tdebugPie = executeConsoleCommand(state, 'Tdebug PIE');
+  assert.equal(tdebugPie.ok, true);
+  assert.ok(tdebugPie.lines.some((l) => l.includes('[PIE]')));
+
+  const tagVen = executeConsoleCommand(state, 'Tag VEN');
+  assert.equal(tagVen.ok, true);
+  assert.equal(tagVen.switchedTag, true);
+  assert.equal(state.playerCountryId, 'veneto');
+
+  const annexLom = executeConsoleCommand(state, 'Annex LOM');
+  assert.equal(annexLom.ok, true);
+  assert.equal(state.countries['lombardy'].isEliminated, true);
+  assert.equal(state.states['st_milano'].ownerId, 'veneto');
+});
+
+test('Create Faction requires willing member, Current Wars tracks wars, and GDP correlates with buildings and output', () => {
+  const state = createInitialGameState('molise', 303030);
+  state.countries['molise'].ideology = 'Center';
+  state.countries['basilicata'].ideology = 'Center';
+
+  // At peace with no threat, Molise has no willing faction partner
+  assert.equal(getWillingFactionCandidates(state, 'molise').length, 0);
+  assert.equal(createPlayerFaction(state, 'molise'), null);
+
+  // Attacked by Campania -> Basilicata is willing to join a faction
+  declareWar(state, 'campania', 'molise');
+  declareWar(state, 'campania', 'basilicata');
+  const willing = getWillingFactionCandidates(state, 'molise');
+  assert.ok(willing.length >= 1);
+  const fac = createPlayerFaction(state, 'molise', 'Southern Defense');
+  assert.ok(fac);
+  assert.equal(fac!.name, 'Southern Defense');
+  assert.equal(fac!.leaderId, 'molise');
+
+  const wars = getAllCurrentWars(state);
+  assert.ok(wars.length >= 1);
+  assert.ok(wars.some((w) => w.sideA.some((p) => p.tag === 'CAM') || w.sideB.some((p) => p.tag === 'CAM')));
+
+  // GDP correlates with completed buildings and factory daily output
+  const s2 = createInitialGameState('lombardy', 404040);
+  s2.phase = 'playing';
+  const beforeGdp = getCountryTotalGdp(s2, 'lombardy');
+  const beforeMult = getCountryGdpOutputMult(s2, 'lombardy');
+  const beforeProd = calculateDailyEquipmentProduction(s2, 'lombardy', 'infantryEquipment', 4);
+  s2.states['st_milano'].gdpBillions += 200;
+  assert.ok(getCountryTotalGdp(s2, 'lombardy') > beforeGdp);
+  assert.ok(getCountryGdpOutputMult(s2, 'lombardy') > beforeMult);
+  assert.ok(calculateDailyEquipmentProduction(s2, 'lombardy', 'infantryEquipment', 4) > beforeProd);
+
+  const milanoBefore = s2.states['st_milano'].gdpBillions;
+  s2.countries['lombardy'].constructionQueue.push({
+    id: 'gdp_build_test',
+    stateId: 'st_milano',
+    buildingType: 'civs',
+    progress: BUILDING_COSTS.civs - 1,
+    cost: BUILDING_COSTS.civs,
+    civsAssigned: 10,
+  });
+  stepSimulationDay(s2);
+  assert.ok(s2.states['st_milano'].gdpBillions > milanoBefore);
 });

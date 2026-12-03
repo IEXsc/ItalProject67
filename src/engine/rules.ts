@@ -246,6 +246,19 @@ export function getStateEffectiveMultipliers(
   };
 }
 
+export function getCountryTotalGdp(state: GameState, countryId: string): number {
+  let sum = 0;
+  for (const st of Object.values(state.states)) {
+    if (st.ownerId === countryId) sum += st.gdpBillions;
+  }
+  return Math.round(sum * 10) / 10;
+}
+
+export function getCountryGdpOutputMult(state: GameState, countryId: string): number {
+  const totalGdp = getCountryTotalGdp(state, countryId);
+  return Math.round(Math.min(1.45, Math.max(0.88, 0.9 + Math.sqrt(Math.max(0, totalGdp)) * 0.022)) * 1000) / 1000;
+}
+
 export function getEffectiveCountryIndustry(
   state: GameState,
   countryId: string
@@ -417,6 +430,59 @@ export function computeDivisionStats(units: UnitComposition): {
     totalUnits,
     equipmentCost,
   };
+}
+
+export function calculateDailyEquipmentProduction(
+  state: GameState,
+  countryId: string,
+  equipmentType: EquipmentType,
+  factoriesAssigned: number
+): number {
+  const country = state.countries[countryId];
+  if (!country || factoriesAssigned <= 0) return 0;
+  const eff = getEffectiveCountryIndustry(state, countryId);
+  const usedMils = Math.min(factoriesAssigned, eff.mils);
+  if (usedMils <= 0) return 0;
+  const mods = getIdeologyModifiers(country.ideology);
+  const ownedStates = Object.values(state.states).filter((s) => s.ownerId === countryId);
+  const avgInfra =
+    ownedStates.length > 0
+      ? ownedStates.reduce((a, s) => a + s.infrastructure, 0) / ownedStates.length
+      : 1;
+  const resourceMult = getInfrastructureResourceMult(avgInfra);
+  const gdpMult = getCountryGdpOutputMult(state, countryId);
+  const outputPoints = usedMils * 4.8 * mods.factoryOutputMult * resourceMult * gdpMult;
+  const unitCost = EQUIPMENT_COSTS[equipmentType] || 2;
+  return outputPoints / unitCost;
+}
+
+export function getDivisionTemplateLabel(
+  units: UnitComposition,
+  templates: DivisionTemplate[]
+): string {
+  const matched = templates.find(
+    (t) =>
+      (t.units.Infantry || 0) === (units.Infantry || 0) &&
+      (t.units.MBT || 0) === (units.MBT || 0) &&
+      (t.units.Motorized || 0) === (units.Motorized || 0) &&
+      (t.units.Marine || 0) === (units.Marine || 0) &&
+      (t.units.Mountaineer || 0) === (units.Mountaineer || 0)
+  );
+  if (matched) return matched.name;
+
+  const shortNames: [UnitType, string][] = [
+    ['Infantry', 'Inf'],
+    ['MBT', 'MBT'],
+    ['Motorized', 'Mot'],
+    ['Marine', 'Mar'],
+    ['Mountaineer', 'Mtn'],
+  ];
+  const parts: string[] = [];
+  for (const [k, label] of shortNames) {
+    const count = units[k] || 0;
+    if (count > 0) parts.push(`${count} ${label}`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : 'Custom Division';
 }
 
 export function getTerrainModifiers(
@@ -711,6 +777,67 @@ export function checkCountryCapitulation(
   return { capitulated: true, occupiedRatio, occupiedVP, totalVP, mainOccupierId };
 }
 
+export function returnControlledForeignProvinces(
+  state: GameState,
+  controllerCountryId: string
+): number {
+  let returned = 0;
+  for (const p of Object.values(state.provinces)) {
+    if (p.controllerId === controllerCountryId && p.ownerId !== controllerCountryId) {
+      p.controllerId = p.ownerId;
+      returned++;
+    }
+  }
+  return returned;
+}
+
+export function cleanupCountryDiplomacyAndForces(state: GameState, countryId: string): void {
+  for (const other of Object.values(state.countries)) {
+    if (other.id === countryId) continue;
+    other.atWarWith = other.atWarWith.filter((id) => id !== countryId);
+    other.allies = other.allies.filter((id) => id !== countryId);
+    other.puppets = other.puppets.filter((id) => id !== countryId);
+    if (other.puppetOf === countryId) other.puppetOf = null;
+  }
+  const deadCountry = state.countries[countryId];
+  if (deadCountry) {
+    deadCountry.atWarWith = [];
+    deadCountry.allies = [];
+    deadCountry.puppets = [];
+    deadCountry.factionId = null;
+    deadCountry.puppetOf = null;
+  }
+  for (const [fid, fac] of Object.entries(state.factions)) {
+    if (!fac.memberIds.includes(countryId)) continue;
+    fac.memberIds = fac.memberIds.filter((id) => id !== countryId);
+    if (fac.memberIds.length <= 1) {
+      for (const remId of fac.memberIds) {
+        if (state.countries[remId]) state.countries[remId].factionId = null;
+      }
+      delete state.factions[fid];
+    } else if (fac.leaderId === countryId) {
+      fac.leaderId = fac.memberIds[0];
+    }
+  }
+  state.pendingWarGoals = state.pendingWarGoals.filter(
+    (wg) => wg.attackerId !== countryId && wg.targetId !== countryId
+  );
+  for (const [bid, battle] of Object.entries(state.landBattles)) {
+    if (battle.attackerCountryId === countryId || battle.defenderCountryId === countryId) {
+      delete state.landBattles[bid];
+    }
+  }
+  for (const [did, d] of Object.entries(state.divisions)) {
+    if (d.countryId === countryId) delete state.divisions[did];
+  }
+  for (const [nid, n] of Object.entries(state.navies)) {
+    if (n.countryId === countryId) delete state.navies[nid];
+  }
+  for (const [gid, g] of Object.entries(state.generals)) {
+    if (g.countryId === countryId) delete state.generals[gid];
+  }
+}
+
 export function applyPeaceDeal(
   state: GameState,
   winnerId: string,
@@ -723,6 +850,9 @@ export function applyPeaceDeal(
 
   const actionMap = new Map<string, PeaceDealAction>();
   for (const a of actions) actionMap.set(a.stateId, a);
+
+  // Return any foreign provinces controlled by the capitulating/losing country back to their legal owners
+  returnControlledForeignProvinces(state, loserId);
 
   const loserStates = Object.values(state.states).filter((s) => s.ownerId === loserId);
   let puppetWholeLoser = false;
@@ -797,12 +927,7 @@ export function applyPeaceDeal(
   const remainingLoserStates = Object.values(state.states).filter((s) => s.ownerId === loserId);
   if (remainingLoserStates.length === 0) {
     loser.isEliminated = true;
-    for (const [did, d] of Object.entries(state.divisions)) {
-      if (d.countryId === loserId) delete state.divisions[did];
-    }
-    for (const [nid, n] of Object.entries(state.navies)) {
-      if (n.countryId === loserId) delete state.navies[nid];
-    }
+    cleanupCountryDiplomacyAndForces(state, loserId);
   } else if (puppetWholeLoser) {
     loser.puppetOf = winnerId;
     if (!winner.puppets.includes(loserId)) winner.puppets.push(loserId);
@@ -1596,6 +1721,7 @@ export function createInitialGameState(
 
     countries[r.id] = {
       id: r.id,
+      tag: r.tag,
       name: r.name,
       originalRegionId: r.id,
       color: r.color,
@@ -1755,10 +1881,24 @@ export function triggerStateRebellion(state: GameState, st: State): string | nul
     rebel.factionId = null;
     rebel.manpower = Math.max(25000, Math.round(st.population * 0.02));
   } else {
+    const usedTags = new Set(Object.values(state.countries).map((c) => c.tag.toUpperCase()));
+    const cleanAlpha = st.name.replace(/[^a-zA-Z]/g, '').toUpperCase();
+    let rebelTag = (cleanAlpha.slice(0, 3) || 'REB').padEnd(3, 'X');
+    if (usedTags.has(rebelTag)) {
+      const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+      for (const ch of letters) {
+        const cand = `${rebelTag.slice(0, 2)}${ch}`;
+        if (!usedTags.has(cand)) {
+          rebelTag = cand;
+          break;
+        }
+      }
+    }
     const rid = `reb_${st.id}_${state.day}`;
     const rebelColors = ['#f43f5e', '#14b8a6', '#f59e0b', '#a855f7', '#06b6d4', '#84cc16'];
     rebel = {
       id: rid,
+      tag: rebelTag,
       name: `${st.name} Republic`,
       originalRegionId: st.regionId,
       color: rebelColors[st.id.length % rebelColors.length],
@@ -1952,11 +2092,14 @@ export function stepSimulationDay(state: GameState): void {
         ? ownedStates.reduce((a, s) => a + s.infrastructure, 0) / ownedStates.length
         : 1;
     const resourceMult = getInfrastructureResourceMult(avgInfra);
+    const gdpMult = getCountryGdpOutputMult(state, country.id);
 
-    // Daily passive manpower growth (100% for cores, 1%..20% for non-cores)
-    country.manpower += Math.round(eff.effectivePopulation * 0.00003 * mods.manpowerMult);
+    // Daily passive manpower growth (scaled by core status, ideology, and GDP wealth)
+    country.manpower += Math.round(
+      eff.effectivePopulation * 0.00003 * mods.manpowerMult * (1 + (gdpMult - 1) * 0.4)
+    );
 
-    // Division training queue progression
+    // Division training queue progression (spawned player divisions start unassigned)
     if (country.trainingQueue.length > 0) {
       const completedTraining: string[] = [];
       for (const order of country.trainingQueue) {
@@ -1990,10 +2133,7 @@ export function stepSimulationDay(state: GameState): void {
               defense: stats.defense,
               manpower: stats.manpower,
               majorityUnit: stats.majorityUnit,
-              generalId:
-                country.id === state.playerCountryId && state.selectedGeneralId
-                  ? state.selectedGeneralId
-                  : gen?.id || null,
+              generalId: country.id === state.playerCountryId ? null : gen?.id || null,
               isEncircled: false,
             };
           }
@@ -2028,13 +2168,20 @@ export function stepSimulationDay(state: GameState): void {
             MAX_INFRASTRUCTURE_TIER,
             targetState.infrastructure + 1
           );
+          targetState.gdpBillions = Math.round((targetState.gdpBillions + 2.5) * 10) / 10;
         } else if (item.buildingType === 'civs') {
           targetState.civs += 1;
+          targetState.gdpBillions = Math.round((targetState.gdpBillions + 3.0) * 10) / 10;
         } else if (item.buildingType === 'mils') {
           targetState.mils += 1;
+          targetState.gdpBillions = Math.round((targetState.gdpBillions + 2.2) * 10) / 10;
         } else if (item.buildingType === 'docks') {
           targetState.docks += 1;
+          targetState.gdpBillions = Math.round((targetState.gdpBillions + 2.0) * 10) / 10;
         }
+        country.nationalIndustryIndex = Math.round(
+          Math.min(1.5, Math.max(0.05, getCountryTotalGdp(state, country.id) / 439)) * 1000
+        ) / 1000;
         completedConstruction.push(item.id);
       }
     }
@@ -2054,20 +2201,20 @@ export function stepSimulationDay(state: GameState): void {
         milsBudget -= usedMils;
         if (usedMils <= 0) continue;
         const eqType = order.itemType as EquipmentType;
-        const outputPoints = usedMils * 4.8 * mods.factoryOutputMult * resourceMult;
+        const outputPoints = usedMils * 4.8 * mods.factoryOutputMult * resourceMult * gdpMult;
         order.progress += outputPoints;
         const unitCost = EQUIPMENT_COSTS[eqType] || 2;
-        const produced = Math.floor(order.progress / unitCost);
+        const produced = Math.floor(order.progress / unitCost + 1e-9);
         if (produced > 0) {
           country.equipment[eqType] += produced;
-          order.progress -= produced * unitCost;
+          order.progress = Math.max(0, order.progress - produced * unitCost);
         }
       } else {
         const usedDocks = Math.min(order.factoriesAssigned, docksBudget);
         docksBudget -= usedDocks;
         if (usedDocks <= 0) continue;
         const shipType = order.itemType as ShipType;
-        const outputPoints = usedDocks * 5.2 * mods.factoryOutputMult * resourceMult;
+        const outputPoints = usedDocks * 5.2 * mods.factoryOutputMult * resourceMult * gdpMult;
         order.progress += outputPoints;
         const shipCost = SHIP_COSTS[shipType];
         if (order.progress >= shipCost) {
@@ -2434,6 +2581,9 @@ function checkAllCapitulations(state: GameState): void {
       const winner = state.countries[cap.mainOccupierId];
       if (!winner) continue;
 
+      // Any foreign territory controlled by the capitulating nation immediately returns to its owner
+      returnControlledForeignProvinces(state, country.id);
+
       if (winner.id === state.playerCountryId || country.id === state.playerCountryId) {
         if (winner.id === state.playerCountryId) {
           const loserStates = Object.values(state.states)
@@ -2466,6 +2616,8 @@ function checkAllCapitulations(state: GameState): void {
             targetFlagId: winner.flagId,
             targetName: winner.name,
           });
+          refreshDynamicFrontlines(state);
+          computeSupplyEncirclement(state);
           return;
         } else {
           const actions: PeaceDealAction[] = Object.values(state.states)
@@ -2778,4 +2930,375 @@ function runAiDecisions(state: GameState): void {
       }
     }
   }
+}
+
+export interface FactionCandidate {
+  countryId: string;
+  tag: string;
+  name: string;
+  flagId: string;
+  score: number;
+  reason: string;
+}
+
+export function getWillingFactionCandidates(
+  state: GameState,
+  countryId: string
+): FactionCandidate[] {
+  const leader = state.countries[countryId];
+  if (!leader || leader.isEliminated || leader.puppetOf) return [];
+
+  const list: FactionCandidate[] = [];
+  for (const other of Object.values(state.countries)) {
+    if (
+      other.id === countryId ||
+      other.isEliminated ||
+      other.puppetOf ||
+      other.factionId ||
+      leader.atWarWith.includes(other.id)
+    ) {
+      continue;
+    }
+    const evalRes = evaluateAllianceScore(state, countryId, other.id);
+    if (evalRes.willing) {
+      list.push({
+        countryId: other.id,
+        tag: other.tag,
+        name: other.name,
+        flagId: other.flagId,
+        score: evalRes.score,
+        reason: evalRes.reason,
+      });
+    }
+  }
+  list.sort((a, b) => b.score - a.score);
+  return list;
+}
+
+export function createPlayerFaction(
+  state: GameState,
+  leaderId: string,
+  customName?: string
+): Faction | null {
+  const leader = state.countries[leaderId];
+  if (!leader || leader.isEliminated || leader.puppetOf || leader.factionId) return null;
+  const willing = getWillingFactionCandidates(state, leaderId);
+  if (willing.length === 0) return null;
+
+  const firstPartner = willing[0];
+  const faction = formOrJoinAlliance(state, leaderId, firstPartner.countryId);
+  if (!faction) return null;
+
+  faction.leaderId = leaderId;
+  if (customName && customName.trim().length > 0) {
+    faction.name = customName.trim().slice(0, 36);
+  }
+  return faction;
+}
+
+export interface GlobalWarParticipant extends WarParticipantSummary {
+  tag: string;
+}
+
+export interface GlobalWarSummary {
+  id: string;
+  sideA: GlobalWarParticipant[];
+  sideB: GlobalWarParticipant[];
+  sideAFaction: string | null;
+  sideBFaction: string | null;
+}
+
+export function getAllCurrentWars(state: GameState): GlobalWarSummary[] {
+  const living = Object.values(state.countries).filter(
+    (c) => !c.isEliminated && c.atWarWith.some((eid) => state.countries[eid] && !state.countries[eid].isEliminated)
+  );
+  if (living.length === 0) return [];
+
+  const seenPairs = new Set<string>();
+  const wars: GlobalWarSummary[] = [];
+
+  const toSummary = (cid: string): GlobalWarParticipant | null => {
+    const c = state.countries[cid];
+    if (!c || c.isEliminated) return null;
+    const cap = checkCountryCapitulation(state, cid);
+    return {
+      countryId: cid,
+      tag: c.tag,
+      name: c.name,
+      flagId: c.flagId,
+      occupiedVP: Math.round(cap.occupiedVP * 10) / 10,
+      totalVP: Math.round(cap.totalVP * 10) / 10,
+      capitulationPct: Math.min(100, Math.round(cap.occupiedRatio * 100)),
+    };
+  };
+
+  for (const a of living) {
+    for (const bId of a.atWarWith) {
+      const b = state.countries[bId];
+      if (!b || b.isEliminated) continue;
+      const pairKey = a.id < b.id ? `${a.id}::${b.id}` : `${b.id}::${a.id}`;
+      if (seenPairs.has(pairKey)) continue;
+
+      const sideAIds = Array.from(
+        new Set([a.id, ...a.allies, ...a.puppets].filter((id) => {
+          const c = state.countries[id];
+          return c && !c.isEliminated && c.atWarWith.includes(b.id);
+        }))
+      );
+      const sideBIds = Array.from(
+        new Set([b.id, ...b.allies, ...b.puppets].filter((id) => {
+          const c = state.countries[id];
+          return c && !c.isEliminated && c.atWarWith.includes(a.id);
+        }))
+      );
+
+      for (const id1 of sideAIds) {
+        for (const id2 of sideBIds) {
+          seenPairs.add(id1 < id2 ? `${id1}::${id2}` : `${id2}::${id1}`);
+        }
+      }
+
+      const sideA = sideAIds.map(toSummary).filter((x): x is GlobalWarParticipant => !!x);
+      const sideB = sideBIds.map(toSummary).filter((x): x is GlobalWarParticipant => !!x);
+      if (sideA.length === 0 || sideB.length === 0) continue;
+
+      const facA = a.factionId ? state.factions[a.factionId]?.name || null : null;
+      const facB = b.factionId ? state.factions[b.factionId]?.name || null : null;
+
+      wars.push({
+        id: pairKey,
+        sideA,
+        sideB,
+        sideAFaction: facA,
+        sideBFaction: facB,
+      });
+    }
+  }
+
+  return wars;
+}
+
+export function findCountryByTagOrId(state: GameState, query: string): Country | null {
+  const q = query.trim().toUpperCase();
+  if (!q) return null;
+  const all = Object.values(state.countries);
+  const byTag = all.find((c) => c.tag.toUpperCase() === q);
+  if (byTag) return byTag;
+  const byId = all.find((c) => c.id.toUpperCase() === q);
+  if (byId) return byId;
+  const byName = all.find((c) => c.name.toUpperCase() === q || c.name.toUpperCase().startsWith(q));
+  return byName || null;
+}
+
+export function formatCountryTdebug(state: GameState, countryId: string): string[] {
+  const c = state.countries[countryId];
+  if (!c) return [`Unknown country: ${countryId}`];
+
+  const eff = getEffectiveCountryIndustry(state, c.id);
+  const totalGdp = getCountryTotalGdp(state, c.id);
+  const gdpMult = getCountryGdpOutputMult(state, c.id);
+  const ownedStates = Object.values(state.states).filter((s) => s.ownerId === c.id);
+  const ownedProvs = Object.values(state.provinces).filter((p) => p.ownerId === c.id);
+  const controlledProvs = Object.values(state.provinces).filter((p) => p.controllerId === c.id);
+  const divs = Object.values(state.divisions).filter((d) => d.countryId === c.id);
+  const gens = Object.values(state.generals).filter((g) => g.countryId === c.id);
+  const navs = Object.values(state.navies).filter((n) => n.countryId === c.id);
+  const fac = c.factionId ? state.factions[c.factionId] : null;
+  const cap = checkCountryCapitulation(state, c.id);
+  const capProv = state.provinces[c.capitalProvinceId];
+
+  const tagOf = (id: string) => state.countries[id]?.tag || id;
+
+  const lines: string[] = [
+    `=== [${c.tag}] ${c.name} (${c.id}) ===`,
+    `Status: ${c.isEliminated ? 'ELIMINATED' : 'ACTIVE'} | Ideology: ${c.ideology} | Color: ${c.color}`,
+    `OriginalRegion: ${c.originalRegionId} | Formed: ${c.formedId || 'none'} | PuppetOf: ${c.puppetOf ? tagOf(c.puppetOf) : 'none'}`,
+    `Capital: ${c.capitalProvinceId} (${capProv?.name || 'N/A'}) | Capitulation: ${Math.round(cap.occupiedRatio * 100)}% (${cap.occupiedVP.toFixed(1)}/${cap.totalVP.toFixed(1)} VP)`,
+    `Faction: ${fac ? `${fac.name} [${fac.memberIds.map(tagOf).join(', ')}]` : 'none'}`,
+    `Allies: ${c.allies.length ? c.allies.map(tagOf).join(', ') : 'none'} | Puppets: ${c.puppets.length ? c.puppets.map(tagOf).join(', ') : 'none'}`,
+    `AtWarWith: ${c.atWarWith.length ? c.atWarWith.map(tagOf).join(', ') : 'peace'}`,
+    `GDP: €${totalGdp}B (NII ${c.nationalIndustryIndex.toFixed(3)}, ProdMult ${gdpMult.toFixed(3)}x) | Manpower: ${c.manpower.toLocaleString()} (EffPop ${eff.effectivePopulation.toLocaleString()})`,
+    `Industry (Eff): Civs ${eff.civs} | Mils ${eff.mils} | Docks ${eff.docks}`,
+    `Territory: ${ownedStates.length} states, ${ownedProvs.length} owned provs, ${controlledProvs.length} controlled provs`,
+    `Military: ${divs.length} divisions (${divs.filter((d) => !d.generalId).length} unassigned), ${gens.length} generals, ${navs.length} fleets`,
+    `Equipment: Inf ${Math.floor(c.equipment.infantryEquipment)} | MBT ${Math.floor(c.equipment.mainBattleTanks)} | Mot ${Math.floor(c.equipment.motorizedVehicle)} | Log ${Math.floor(c.equipment.logisticEquipment)} | Air ${Math.floor(c.equipment.fighterAircraft)} | Drones ${Math.floor(c.equipment.drones)}`,
+    `Queues: Build ${c.constructionQueue.length} | Prod ${c.productionQueue.length} | Training ${c.trainingQueue.length}`,
+  ];
+
+  for (const st of ownedStates) {
+    lines.push(
+      `  State ${st.id} (${st.name}): GDP €${st.gdpBillions}B | C${st.civs}/M${st.mils}/D${st.docks} Infra${st.infrastructure} | Comp ${st.compliance}% Res ${st.resistance}% | Cores [${st.coreOwnerIds.map(tagOf).join(',')}]`
+    );
+  }
+  return lines;
+}
+
+export interface ConsoleCommandResult {
+  ok: boolean;
+  lines: string[];
+  switchedTag?: boolean;
+}
+
+export function executeConsoleCommand(
+  state: GameState,
+  rawInput: string
+): ConsoleCommandResult {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return { ok: false, lines: ['Enter a command (type "help" for list).'] };
+  }
+
+  const parts = trimmed.split(/\s+/);
+  const cmd = parts[0].toLowerCase();
+  const arg = parts.slice(1).join(' ');
+
+  if (cmd === 'help') {
+    return {
+      ok: true,
+      lines: [
+        'Available commands:',
+        '  Tdebug [TAG]   - Toggle map tag debug overlay & dump all info for country',
+        '  Annex <TAG>    - Annex all territory of target tag into current nation',
+        '  Tag <TAG>      - Switch active player control to target tag',
+        '  tags           - List all country 3-letter tags and status',
+      ],
+    };
+  }
+
+  if (cmd === 'tags') {
+    const sorted = Object.values(state.countries).sort((a, b) => a.tag.localeCompare(b.tag));
+    return {
+      ok: true,
+      lines: sorted.map(
+        (c) =>
+          `[${c.tag}] ${c.name} (${c.id})${c.isEliminated ? ' [ELIMINATED]' : c.id === state.playerCountryId ? ' [PLAYER]' : ''}`
+      ),
+    };
+  }
+
+  if (cmd === 'tdebug') {
+    if (!arg) {
+      state.tdebugMode = !state.tdebugMode;
+      const header = `Tdebug map overlay ${state.tdebugMode ? 'ENABLED' : 'DISABLED'}.`;
+      return {
+        ok: true,
+        lines: [header, ...formatCountryTdebug(state, state.playerCountryId)],
+      };
+    }
+    const target = findCountryByTagOrId(state, arg);
+    if (!target) {
+      return { ok: false, lines: [`Unknown tag or country "${arg}". Try "tags" to list all tags.`] };
+    }
+    state.tdebugMode = true;
+    return {
+      ok: true,
+      lines: ['Tdebug map overlay ENABLED.', ...formatCountryTdebug(state, target.id)],
+    };
+  }
+
+  if (cmd === 'annex') {
+    if (!arg) {
+      return { ok: false, lines: ['Usage: Annex <TAG> (e.g. Annex VEN)'] };
+    }
+    const target = findCountryByTagOrId(state, arg);
+    const player = state.countries[state.playerCountryId];
+    if (!target || !player) {
+      return { ok: false, lines: [`Unknown tag or country "${arg}". Try "tags" to list all tags.`] };
+    }
+    if (target.id === player.id) {
+      return { ok: false, lines: [`Cannot annex your own nation [${player.tag}].`] };
+    }
+    if (target.isEliminated) {
+      return { ok: false, lines: [`[${target.tag}] ${target.name} is already eliminated.`] };
+    }
+
+    returnControlledForeignProvinces(state, target.id);
+
+    const targetStates = Object.values(state.states).filter((s) => s.ownerId === target.id);
+    for (const st of targetStates) {
+      st.ownerId = player.id;
+      if (isCoreState(st, player.id)) {
+        st.compliance = 100;
+        st.resistance = 0;
+      } else {
+        st.compliance = Math.max(st.compliance, 35);
+        st.resistance = 15;
+      }
+      for (const pid of st.provinceIds) {
+        const p = state.provinces[pid];
+        if (p) {
+          p.ownerId = player.id;
+          p.controllerId = player.id;
+        }
+      }
+    }
+
+    // Also transfer any stray owned provinces
+    for (const p of Object.values(state.provinces)) {
+      if (p.ownerId === target.id) {
+        p.ownerId = player.id;
+        p.controllerId = player.id;
+      }
+    }
+
+    target.isEliminated = true;
+    cleanupCountryDiplomacyAndForces(state, target.id);
+    if (state.pendingPeaceDeal?.loserCountryId === target.id || state.pendingPeaceDeal?.winnerCountryId === target.id) {
+      state.pendingPeaceDeal = null;
+    }
+
+    player.nationalIndustryIndex = Math.round(
+      Math.min(1.5, Math.max(0.05, getCountryTotalGdp(state, player.id) / 439)) * 1000
+    ) / 1000;
+
+    refreshDynamicFrontlines(state);
+    computeSupplyEncirclement(state);
+    syncConstructionCivs(state, player.id);
+
+    state.notifications.unshift({
+      id: `cmd_annex_${state.day}_${target.id}`,
+      day: state.day,
+      durationDays: DISPATCH_DURATION_DAYS,
+      text: `${player.name} [${player.tag}] annexed ${target.name} [${target.tag}].`,
+      tone: 'peace',
+      actorFlagId: player.flagId,
+      actorName: player.name,
+      actionText: 'Annexed',
+      targetFlagId: target.flagId,
+      targetName: target.name,
+    });
+
+    return {
+      ok: true,
+      lines: [`Annexed [${target.tag}] ${target.name} (${targetStates.length} states transferred to [${player.tag}]).`],
+    };
+  }
+
+  if (cmd === 'tag') {
+    if (!arg) {
+      return { ok: false, lines: ['Usage: Tag <TAG> (e.g. Tag VEN)'] };
+    }
+    const target = findCountryByTagOrId(state, arg);
+    if (!target) {
+      return { ok: false, lines: [`Unknown tag or country "${arg}". Try "tags" to list all tags.`] };
+    }
+    if (target.isEliminated) {
+      return { ok: false, lines: [`Cannot switch to [${target.tag}] ${target.name} because it is eliminated.`] };
+    }
+    state.playerCountryId = target.id;
+    const firstGen = Object.values(state.generals).find((g) => g.countryId === target.id);
+    state.selectedGeneralId = firstGen?.id || null;
+    state.selectedDivisionIds = [];
+    state.selectedProvinceId = target.capitalProvinceId;
+    return {
+      ok: true,
+      switchedTag: true,
+      lines: [`Switched played nation to [${target.tag}] ${target.name}.`],
+    };
+  }
+
+  return {
+    ok: false,
+    lines: [`Unknown command "${parts[0]}". Type "help" for available commands.`],
+  };
 }

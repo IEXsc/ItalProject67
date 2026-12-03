@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pause, Play, FastForward, Users, Factory } from 'lucide-react';
+import { Pause, Play, FastForward, Users, Factory, Terminal } from 'lucide-react';
 import {
   formatGameDate,
   getEffectiveCountryIndustry,
@@ -13,12 +13,14 @@ interface TopBarProps {
   gameState: GameState;
   onSetSpeed: (speed: 0 | 1 | 2 | 3 | 4 | 5) => void;
   onTogglePauseModal: () => void;
+  onOpenConsole: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
   gameState,
   onSetSpeed,
   onTogglePauseModal,
+  onOpenConsole,
 }) => {
   const player = gameState.countries[gameState.playerCountryId];
   if (!player) return null;
@@ -33,7 +35,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         <RegionFlag flagId={player.flagId} width={38} height={25} />
         <div className="min-w-0">
           <div className="font-display text-sm font-bold text-slate-100 truncate">
-            {player.name}
+            {player.name}{' '}
+            <span className="font-mono-nums text-xs text-amber-300 font-semibold">
+              [{player.tag}]
+            </span>
           </div>
           <div className="text-[11px] text-slate-400 truncate">
             {player.ideology} · Ind {Math.round(mods.factoryOutputMult * 100)}% · Army{' '}
@@ -64,8 +69,23 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Right: Date, Speed Controls & Menu */}
+      {/* Right: Console Button, Date, Speed Controls & Menu */}
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenConsole}
+          aria-label="Open Console"
+          title="Open Command Console (Tdebug, Annex, Tag)"
+          className={`px-2 py-1 rounded border text-xs font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+            gameState.tdebugMode
+              ? 'bg-emerald-950/90 border-emerald-600 text-emerald-200'
+              : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
+          }`}
+        >
+          <Terminal className="w-3.5 h-3.5 text-amber-400" />
+          <span>Console</span>
+        </button>
+
         <div className="text-right mr-2">
           <div className="font-mono-nums text-xs font-semibold text-amber-200">
             {formatGameDate(gameState.day)}
@@ -78,7 +98,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="flex items-center bg-slate-900 border border-slate-800 rounded p-0.5 gap-0.5">
           <button
             type="button"
-            onClick={() => onSetSpeed(0)}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onSetSpeed(0);
+            }}
             className={`px-2 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               gameState.speed === 0
                 ? 'bg-red-600 text-white'
@@ -92,10 +115,15 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               key={sp}
               type="button"
-              onClick={() => onSetSpeed(sp)}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onSetSpeed(sp);
+              }}
               className={`px-2 py-1 rounded text-xs font-mono-nums font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-0.5 ${
                 gameState.speed === sp
-                  ? 'bg-amber-600 text-white'
+                  ? sp === 5
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-amber-600 text-white'
                   : 'text-slate-300 hover:bg-slate-800'
               }`}
               aria-label={`Speed ${sp}x`}
@@ -117,3 +145,4 @@ export const TopBar: React.FC<TopBarProps> = ({
     </header>
   );
 };
+

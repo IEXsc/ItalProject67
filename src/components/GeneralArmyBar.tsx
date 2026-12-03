@@ -1,11 +1,11 @@
 import React from 'react';
+import { Trash2 } from 'lucide-react';
 import { GameState, PlanDrawMode } from '../types/game';
-import { UnitTypeIcon } from './FlagsAndIcons';
+import { ExecuteArrowIcon32 } from './FlagsAndIcons';
 
 interface GeneralArmyBarProps {
   gameState: GameState;
   planDrawMode: PlanDrawMode;
-  onSelectHalfDivisions: () => void;
   onClearDivisionSelection: () => void;
   onAssignSelectedToGeneral: (generalId: string) => void;
   onCreateGeneral: () => void;
@@ -18,7 +18,6 @@ interface GeneralArmyBarProps {
 export const GeneralArmyBar: React.FC<GeneralArmyBarProps> = ({
   gameState,
   planDrawMode,
-  onSelectHalfDivisions,
   onClearDivisionSelection,
   onAssignSelectedToGeneral,
   onCreateGeneral,
@@ -61,68 +60,25 @@ export const GeneralArmyBar: React.FC<GeneralArmyBarProps> = ({
         </div>
       )}
 
-      {/* Selected Divisions Strip */}
-      {selectedDivs.length > 0 && (
-        <div className="bg-slate-950/94 border border-slate-700 rounded-lg px-3 py-2 flex items-center gap-3 shadow-xl">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-amber-200 font-mono-nums">
-              {selectedDivs.length} Selected
-            </span>
-            <button
-              type="button"
-              onClick={onSelectHalfDivisions}
-              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-medium text-slate-100"
-              title="Shortcut: Press S"
-            >
-              Half [S]
-            </button>
-            <button
-              type="button"
-              onClick={onClearDivisionSelection}
-              className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-[11px] text-slate-400"
-            >
-              Clear
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5 max-w-md overflow-x-auto">
-            {selectedDivs.slice(0, 6).map((d) => (
-              <div
-                key={d.id}
-                className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px]"
-              >
-                <UnitTypeIcon unitType={d.majorityUnit} size={13} />
-                <span className="text-slate-200 whitespace-nowrap">{d.name}</span>
-                <span className="font-mono-nums text-emerald-300">
-                  {Math.round(d.organization)}/{d.maxOrganization}
-                </span>
-                {d.isEncircled && (
-                  <span className="text-red-400 font-bold" title="Encircled: No supply to capital">
-                    [!]
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-
-          {activeGen && (
-            <button
-              type="button"
-              onClick={() => onAssignSelectedToGeneral(activeGen.id)}
-              className="px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-600 text-[11px] font-semibold text-white whitespace-nowrap"
-            >
-              Assign to {activeGen.name.split(' ')[1]}
-            </button>
-          )}
-        </div>
-      )}
-
       {/* Battle Plans Bar ABOVE Generals */}
       {activeGen && (
         <div
           data-testid="battle-plans-bar"
           className="bg-slate-950/94 border border-slate-700/90 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 shadow-xl"
         >
+          <button
+            type="button"
+            onClick={() => onAssignSelectedToGeneral(activeGen.id)}
+            disabled={selectedDivs.length === 0}
+            title={
+              selectedDivs.length > 0
+                ? `Assign ${selectedDivs.length} selected unit(s) to ${activeGen.name}`
+                : 'Select division(s) first, then assign here or right-click a general below'
+            }
+            className="px-2.5 py-1 rounded text-[11px] font-semibold whitespace-nowrap bg-sky-700 hover:bg-sky-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:opacity-60 text-white transition-colors"
+          >
+            Assign units
+          </button>
           <button
             type="button"
             onClick={() =>
@@ -159,13 +115,23 @@ export const GeneralArmyBar: React.FC<GeneralArmyBarProps> = ({
             type="button"
             onClick={() => onToggleOffensive(activeGen.id)}
             disabled={!activeGen.frontlineTargetCountryId}
-            className={`px-2.5 py-1 rounded text-[11px] font-bold whitespace-nowrap disabled:opacity-35 ${
+            aria-label={
               activeGen.offensiveActive
-                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                : 'bg-slate-700 hover:bg-slate-600 text-slate-100'
+                ? 'Executing offensive plan (click to halt)'
+                : 'Execute offensive plan'
+            }
+            title={
+              activeGen.offensiveActive
+                ? 'Executing offensive plan — Click to halt'
+                : 'Execute offensive plan'
+            }
+            className={`p-0.5 rounded border transition-colors disabled:opacity-35 ${
+              activeGen.offensiveActive
+                ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400'
+                : 'bg-slate-800 hover:bg-slate-700 border-slate-600'
             }`}
           >
-            {activeGen.offensiveActive ? 'Executing' : 'Execute'}
+            <ExecuteArrowIcon32 active={activeGen.offensiveActive} />
           </button>
           <button
             type="button"
@@ -179,6 +145,20 @@ export const GeneralArmyBar: React.FC<GeneralArmyBarProps> = ({
             }`}
           >
             Backline ({activeGen.backlineProvinces.length})
+          </button>
+          <button
+            type="button"
+            onClick={onClearDivisionSelection}
+            disabled={selectedDivs.length === 0}
+            aria-label="Clear"
+            title={
+              selectedDivs.length > 0
+                ? `Clear ${selectedDivs.length} selected unit(s)`
+                : 'No units selected'
+            }
+            className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600/80 disabled:bg-slate-900 disabled:border-slate-800 disabled:opacity-35 transition-colors flex items-center justify-center"
+          >
+            <Trash2 className="w-4 h-4 text-red-500" />
           </button>
           {activeGen.backlineProvinces.length > 0 && (
             <button
@@ -208,6 +188,11 @@ export const GeneralArmyBar: React.FC<GeneralArmyBarProps> = ({
               key={g.id}
               type="button"
               onClick={() => onSelectGeneral(g.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onAssignSelectedToGeneral(g.id);
+              }}
+              title="Left-click: select all units assigned · Right-click: assign selected units to this general"
               className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap ${
                 isSelected
                   ? 'bg-slate-800 border-amber-500 text-amber-200'
@@ -230,3 +215,4 @@ export const GeneralArmyBar: React.FC<GeneralArmyBarProps> = ({
     </div>
   );
 };
+
